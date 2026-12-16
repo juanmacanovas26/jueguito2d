@@ -32,6 +32,7 @@ func _run() -> void:
 	await _check_live_player()
 	_check_impact_vfx()
 	_check_projectile_vfx()
+	await _check_camera_follow()
 
 	_check_ran_enough()
 	print("\n-- %d checks, %d failures --" % [_checks, _failures.size()])
@@ -513,3 +514,55 @@ func _layer_textures(v: CharacterVisual) -> Array:
 		if c is Sprite2D and c.visible and c.name != "Effects":
 			out.append(c.texture)
 	return out
+
+
+## The camera must follow on the physics tick the player moves on. Walks the
+## player right at a constant speed with rendering faster than physics
+## (144 fps vs 60 ticks) and samples where the player sits on screen every
+## frame: with the camera on the idle tick that position shakes ~3 px back and
+## forth (the "tiembla al moverse" bug); on the physics tick it holds still.
+## If this machine cannot render faster than physics, the measurement says so
+## and only the setting is checked.
+func _check_camera_follow() -> void:
+	print("\n[10] Camera follows without jitter (render faster than physics)")
+	var p = load("res://scenes/player/player.tscn").instantiate()
+	add_child(p)
+	await get_tree().physics_frame
+	var cam: Camera2D = p.get_node("Camera2D")
+	_expect(cam.process_callback == Camera2D.CAMERA2D_PROCESS_PHYSICS,
+		"the player camera updates on the physics tick")
+
+	var old_fps := Engine.max_fps
+	Engine.max_fps = 144
+	Input.action_press("move_right")
+	# Let smoothing reach its steady lag before measuring.
+	var settle_until := Time.get_ticks_msec() + 600
+	while Time.get_ticks_msec() < settle_until:
+		await get_tree().process_frame
+	var xs: Array[float] = []
+	var start_us := Time.get_ticks_usec()
+	var start_x: float = p.global_position.x
+	while Time.get_ticks_usec() - start_us < 1_000_000:
+		await get_tree().process_frame
+		xs.append(p.get_global_transform_with_canvas().origin.x)
+	var secs := float(Time.get_ticks_usec() - start_us) / 1e6
+	var speed: float = (p.global_position.x - start_x) / secs
+	Input.action_release("move_right")
+	Engine.max_fps = old_fps
+
+	var mean := 0.0
+	for x in xs:
+		mean += x
+	mean /= float(maxi(1, xs.size()))
+	var spread := 0.0
+	for x in xs:
+		spread = maxf(spread, absf(x - mean))
+	var fps := float(xs.size()) / secs
+	_expect(speed > 100.0, "the player actually walked while sampling (%.0f px/s)" % speed)
+	if fps < 90.0:
+		_ok("on-screen jitter not measurable here: only %.0f fps, not above the 60 Hz physics tick" % fps)
+	else:
+		_expect(spread < 0.05,
+			"the walking player holds still on screen at %.0f fps (max drift %.2f px)" % [fps, spread])
+	p.queue_free()
+	await get_tree().process_frame

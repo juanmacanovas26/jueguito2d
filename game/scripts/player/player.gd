@@ -146,6 +146,12 @@ const ProjectileScene := preload("res://scenes/combat/projectile.tscn")
 @onready var progression: Skills = $Skills
 @onready var anim_timer: Timer = $AnimTimer
 @onready var gcd_timer: Timer = $GcdTimer
+## Updates on the PHYSICS tick (process_callback in player.tscn), the same
+## tick move_and_slide() moves the player on. On the default IDLE tick, a
+## monitor faster than 60 Hz runs several smoothing steps between two
+## physics moves, so the camera keeps gliding while the player stands still
+## and the character visibly trembles on screen (measured: ~3 px back and
+## forth at 144 fps). validate_visuals checks it.
 @onready var camera: Camera2D = $Camera2D
 @onready var skills: SkillCaster = $SkillCaster
 @onready var aimer: SkillAimer = $SkillAimer

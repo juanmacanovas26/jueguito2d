@@ -99,5 +99,6 @@ script = ExtResource("10_skills")
 script = ExtResource("11_aimer")
 
 [node name="Camera2D" type="Camera2D" parent="." unique_id=1304151710]
+process_callback = 0
 position_smoothing_enabled = true
 position_smoothing_speed = 10.0
