@@ -31,14 +31,45 @@ extends RefCounted
 ##   recovery  locked out, punishable
 ##
 ## COST is spent at cast time, not on hit, so a whiff still costs.
+##
+## TAGS describe how an ability fights, in StyleProfile.TAGS' vocabulary. They
+## feed the character's style profile (what it knows shapes how it is seen),
+## weight the "1 de 3" discovery roll, and decide which feat ability modifiers
+## can attach to it (FeatRewardDB.ABILITY_MODS). Every row must have at least
+## one; DataIntegrity checks the vocabulary.
 
 enum Targeting { SELF, TARGET, GROUND_AOE, SKILLSHOT }
+
+## Visual shape drawn by SkillAimer (League of Legends indicator taxonomy).
+## Optional per-skill `"indicator"` key overrides the automatic inference in
+## `indicator_of()`, so new skills can pick any LoL telegraph geometry in data.
+enum IndicatorShape {
+	LINE,       ## Parallel skillshot corridor + chevrons + arrowhead (+ optional end_radius burst)
+	CONE,       ## Circular sector / fan with curved outer arc + projectile rays
+	CIRCLE_AOE, ## Outer cast-range ring + dynamic clamped AoE circle at cursor
+	SELF_AOE,   ## Caster-centered pulsing AoE ring
+	RING_AOE,   ## Caster-centered hollow sweetspot ring (inner_radius .. radius)
+	DASH,       ## Dynamic-length arrow corridor from caster to cursor + arrival AoE circle
+	TARGET,     ## Outer cast-range ring + dynamic lock-on brackets at cursor
+	VECTOR,     ## Outer cast-range ring + directional corridor anchored at cursor
+}
 
 const TARGETING_NAMES := {
 	"self": Targeting.SELF,
 	"target": Targeting.TARGET,
 	"ground_aoe": Targeting.GROUND_AOE,
 	"skillshot": Targeting.SKILLSHOT,
+}
+
+const INDICATOR_NAMES := {
+	"line": IndicatorShape.LINE,
+	"cone": IndicatorShape.CONE,
+	"circle_aoe": IndicatorShape.CIRCLE_AOE,
+	"self_aoe": IndicatorShape.SELF_AOE,
+	"ring_aoe": IndicatorShape.RING_AOE,
+	"dash": IndicatorShape.DASH,
+	"target": IndicatorShape.TARGET,
+	"vector": IndicatorShape.VECTOR,
 }
 
 ## kit -> the abilities a FRESH character of that kit starts knowing, in slot
@@ -55,8 +86,10 @@ const LOADOUTS := {
 const SKILLS := {
 	# --- warrior -----------------------------------------------------------
 	"shoulder_bash": {
+		"tags": ["melee", "mobility", "control"],
 		"name": "Shoulder Bash",
 		"targeting": "self",
+		"indicator": "dash",
 		"anim": "attack_thrust",
 		"startup": 0.10, "active": 0.14, "recovery": 0.26,
 		"cooldown": 6.0,
@@ -76,8 +109,10 @@ const SKILLS := {
 		"impact_vfx": "shoulder_impact",
 	},
 	"whirlwind": {
+		"tags": ["melee", "area"],
 		"name": "Whirlwind",
 		"targeting": "self",
+		"indicator": "self_aoe",
 		"anim": "attack_slash",
 		"startup": 0.14, "active": 0.20, "recovery": 0.30,
 		"cooldown": 9.0,
@@ -91,8 +126,10 @@ const SKILLS := {
 	},
 	# --- mage --------------------------------------------------------------
 	"frost_nova": {
+		"tags": ["magic", "area", "control"],
 		"name": "Frost Nova",
 		"targeting": "ground_aoe",
+		"indicator": "circle_aoe",
 		"anim": "attack_cast",
 		"startup": 0.22, "active": 0.10, "recovery": 0.34,
 		"cooldown": 8.0,
@@ -110,8 +147,10 @@ const SKILLS := {
 		"impact_vfx": "frost_vortex",
 	},
 	"arcane_bolt": {
+		"tags": ["magic", "single", "burst"],
 		"name": "Arcane Bolt",
 		"targeting": "skillshot",
+		"indicator": "line",
 		"anim": "attack_cast",
 		"startup": 0.12, "active": 0.05, "recovery": 0.22,
 		"cooldown": 2.0,
@@ -147,8 +186,10 @@ const SKILLS := {
 	},
 	# --- archer ------------------------------------------------------------
 	"caltrops": {
+		"tags": ["ranged", "area", "control"],
 		"name": "Caltrops",
 		"targeting": "ground_aoe",
+		"indicator": "circle_aoe",
 		"anim": "attack_shoot",
 		"startup": 0.16, "active": 0.08, "recovery": 0.24,
 		"cooldown": 10.0,
@@ -163,8 +204,10 @@ const SKILLS := {
 		"impact_vfx": "caltrop_burst",
 	},
 	"multishot": {
+		"tags": ["ranged", "area"],
 		"name": "Multishot",
 		"targeting": "skillshot",
+		"indicator": "cone",
 		"anim": "attack_shoot",
 		"startup": 0.18, "active": 0.06, "recovery": 0.28,
 		"cooldown": 7.0,
@@ -187,6 +230,7 @@ const SKILLS := {
 	},
 	# --- shared ------------------------------------------------------------
 	"smite": {
+		"tags": ["magic", "single"],
 		"name": "Smite",
 		"targeting": "target",
 		"anim": "attack_cast",
@@ -217,6 +261,10 @@ const SKILLS := {
 		"click_slack": 14.0,
 		"radius": 10.0,
 		"color": Color(1.0, 0.95, 0.6),
+		## Celestial pillar + golden sparks on confirmed click hit (kept under
+		## `hit_vfx` rather than `impact_vfx` so SkillIcons keeps its procedural
+		## lightning icon tier).
+		"hit_vfx": "smite_bolt",
 	},
 }
 
@@ -234,6 +282,32 @@ static func has_skill(id: String) -> bool:
 static func targeting_of(id: String) -> Targeting:
 	var key := str(get_skill(id).get("targeting", "self"))
 	return TARGETING_NAMES.get(key, Targeting.SELF)
+
+
+## Resolves which LoL indicator geometry SkillAimer draws for `id`. Uses the
+## explicit `"indicator"` field when declared, and infers a sensible default
+## from targeting + dash/spread/inner_radius otherwise.
+static func indicator_of(id: String) -> IndicatorShape:
+	var s := get_skill(id)
+	var explicit := str(s.get("indicator", ""))
+	if explicit != "" and INDICATOR_NAMES.has(explicit):
+		return INDICATOR_NAMES[explicit]
+	match targeting_of(id):
+		Targeting.SELF:
+			if float(s.get("dash_speed", 0.0)) > 0.0:
+				return IndicatorShape.DASH
+			if float(s.get("inner_radius", 0.0)) > 0.0:
+				return IndicatorShape.RING_AOE
+			return IndicatorShape.SELF_AOE
+		Targeting.TARGET:
+			return IndicatorShape.TARGET
+		Targeting.GROUND_AOE:
+			return IndicatorShape.CIRCLE_AOE
+		Targeting.SKILLSHOT:
+			if int(s.get("projectile_count", 1)) > 1 and float(s.get("spread_deg", 0.0)) > 0.0:
+				return IndicatorShape.CONE
+			return IndicatorShape.LINE
+	return IndicatorShape.SELF_AOE
 
 
 ## Total time the caster is locked for. The animation is stretched onto this.
@@ -255,3 +329,10 @@ static func kit_of(skill_id: String) -> String:
 		if LOADOUTS[kit_name].has(skill_id):
 			return str(kit_name)
 	return ""
+
+
+## The ability's style tags (see TAGS above), [] for an unknown id.
+static func tags_of(skill_id: String) -> Array:
+	if not SKILLS.has(skill_id):
+		return []
+	return (SKILLS[skill_id].get("tags", []) as Array).duplicate()

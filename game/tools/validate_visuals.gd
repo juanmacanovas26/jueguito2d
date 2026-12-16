@@ -32,6 +32,7 @@ func _run() -> void:
 	await _check_live_player()
 	_check_impact_vfx()
 	_check_projectile_vfx()
+	await _check_camera_follow()
 
 	_check_ran_enough()
 	print("\n-- %d checks, %d failures --" % [_checks, _failures.size()])
@@ -430,6 +431,8 @@ func _check_impact_vfx() -> void:
 		_expect(consistent, "  and every frame of '%s' shares one canvas size" % effect_id)
 	_expect(declared > 0, "at least one skill declares an impact_vfx")
 
+	_expect(SkillImpactFx.BURST_SHADER != null, "SkillImpactFx.BURST_SHADER resolves a real shader")
+	_expect(Projectile.ORB_SHADER != null, "Projectile.ORB_SHADER resolves a real shader")
 	# Spawning must not error, and it must respect the requested radius rather
 	# than drawing at whatever size the source sheet happened to be.
 	var frost := SkillDB.get_skill("frost_nova")
@@ -513,3 +516,96 @@ func _layer_textures(v: CharacterVisual) -> Array:
 		if c is Sprite2D and c.visible and c.name != "Effects":
 			out.append(c.texture)
 	return out
+
+
+## The camera must follow on the physics tick the player moves on. Walks the
+## player right at a constant speed with rendering faster than physics
+## (144 fps vs 60 ticks) and samples where the player sits on screen every
+## frame: with the camera on the idle tick that position shakes ~3 px back and
+## forth (the "tiembla al moverse" bug); on the physics tick it holds still.
+## If this machine cannot render faster than physics, the measurement says so
+## and only the setting is checked.
+func _check_camera_follow() -> void:
+	print("\n[10] Camera and pixels stay steady at any frame rate and window size")
+	var p = load("res://scenes/player/player.tscn").instantiate()
+	add_child(p)
+	await get_tree().physics_frame
+	var cam := p.get_node("Camera2D") as PixelCamera
+	_expect(cam != null, "the player camera is a PixelCamera")
+	if cam == null:
+		p.queue_free()
+		return
+	_expect(not cam.position_smoothing_enabled,
+		"Camera2D's own smoothing is off (its fractional lag is what made the player jitter)")
+	_expect(bool(ProjectSettings.get_setting("physics/common/physics_interpolation", false)),
+		"physics interpolation is on (the world scrolls evenly on monitors above 60 Hz)")
+	_expect(p.is_physics_interpolated_and_enabled(), "the player is drawn interpolated")
+	_expect(not cam.is_physics_interpolated(),
+		"the camera interpolates its parent itself (engine interpolation would blur the whole-pixel gap)")
+
+	var old_fps := Engine.max_fps
+	Engine.max_fps = 144
+	Input.action_press("move_right")
+	var settle_until := Time.get_ticks_msec() + 600
+	while Time.get_ticks_msec() < settle_until:
+		await get_tree().process_frame
+	var lag_px: float = absf(cam.gap.x)
+	var gaps: Array[Vector2] = []
+	var drawn: Array[float] = []
+	var start_us := Time.get_ticks_usec()
+	var start_x: float = p.global_position.x
+	while Time.get_ticks_usec() - start_us < 1_000_000:
+		await get_tree().process_frame
+		gaps.append(cam.gap)
+		drawn.append(cam.drawn_target().x)
+	var secs := float(Time.get_ticks_usec() - start_us) / 1e6
+	var speed: float = (p.global_position.x - start_x) / secs
+	Input.action_release("move_right")
+	Engine.max_fps = old_fps
+
+	var spread := 0.0
+	for g in gaps:
+		spread = maxf(spread, g.distance_to(gaps[0]))
+	var still := 0
+	for i in range(1, drawn.size()):
+		if is_equal_approx(drawn[i], drawn[i - 1]):
+			still += 1
+	var fps := float(drawn.size()) / secs
+	_expect(speed > 100.0, "the player actually walked while sampling (%.0f px/s)" % speed)
+	_expect(lag_px >= 1.0, "the camera still trails the player while walking (%.0f px)" % lag_px)
+	_expect(spread < 0.001,
+		"the camera keeps the same whole-pixel gap to the player while walking at %.0f fps (spread %.4f)" % [fps, spread])
+	if fps < 90.0:
+		_ok("smooth scrolling not measurable here: only %.0f fps, not above the 60 Hz physics tick" % fps)
+	else:
+		_expect(still <= 2, "the drawn player moves every frame at %.0f fps (%d still frames)" % [fps, still])
+
+	p.global_position += Vector2(5000, 0)
+	p.reset_physics_interpolation()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var gap_px: float = (cam.global_position - p.global_position).length() * cam.screen_pixels_per_unit()
+	_expect(gap_px < 1.0, "a teleport cuts the camera to the player (gap %.2f screen px)" % gap_px)
+	p.queue_free()
+	await get_tree().process_frame
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var phases_ok := true
+	var worst := ""
+	for scale in [1.0, 1366.0 / 1280.0, 1.25, 1009.0 / 720.0, 1.5, 2.0, 0.8, 3.0]:
+		for i in 50:
+			var target := Vector2(rng.randf_range(-4000, 4000), rng.randf_range(-4000, 4000))
+			var center := target + Vector2(rng.randf_range(-40, 40), rng.randf_range(-40, 40))
+			var on_screen: Vector2 = PixelCamera.offset_for(center, target, scale) * scale
+			var phase := on_screen - on_screen.floor()
+			if not (absf(phase.x - PixelCamera.TIE_BREAK) < 0.001 and absf(phase.y - PixelCamera.TIE_BREAK) < 0.001):
+				phases_ok = false
+				worst = "scale %.3f gap %s" % [scale, on_screen]
+	_expect(phases_ok, "the camera gap is whole screen pixels + %.1f at every window scale %s"
+		% [PixelCamera.TIE_BREAK, worst])
+
+	_expect(bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_vertices_to_pixel", false)),
+		"2D vertices snap to whole pixels (no shimmer at non-integer window scales)")
+	_expect(not bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel", true)),
+		"2D transforms do NOT snap (it would reintroduce the jitter at non-integer scales)")

@@ -16,6 +16,9 @@ var _picked: bool = false
 
 
 func _ready() -> void:
+	# Moved every drawn frame, not on the physics tick: physics interpolation
+	# would draw it a tick behind and stepping.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	monitoring = true
 	monitorable = false
 	collision_layer = 0

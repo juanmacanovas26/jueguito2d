@@ -10,9 +10,10 @@ const SHOTS := [
 	["whirlwind", Vector2(0, 0)],
 	["shoulder_bash", Vector2(120, -30)],
 	["smite", Vector2(160, 10)],
-	["frost_nova", Vector2(140, -40)],
+	["frost_nova", Vector2(260, -80)],
 	["arcane_bolt", Vector2(150, -60)],
 	["multishot", Vector2(150, -60)],
+	["caltrops", Vector2(115, 55)],
 ]
 
 const SPACING := 320
@@ -38,13 +39,22 @@ func _ready() -> void:
 		if str(shot[0]) == "multishot":
 			aimer.blocked = true
 		# Place the aim point by hand: no real mouse in a headless-ish run.
-		aimer._point = p.position + (shot[1] as Vector2)
+		var raw: Vector2 = p.position + (shot[1] as Vector2)
+		var reach := float(SkillDB.get_skill(str(shot[0])).get("cast_range", 0.0))
+		aimer._raw_cursor = raw
+		aimer._has_cursor = true
+		if reach > 0.0 and p.position.distance_to(raw) > reach:
+			aimer._point = p.position + (raw - p.position).normalized() * reach
+			aimer._out_of_range = true
+		else:
+			aimer._point = raw
+			aimer._out_of_range = false
 		aimer.queue_redraw()
 		aimers.append(aimer)
 		x += SPACING
 
 	var cam2 := Camera2D.new()
-	cam2.zoom = Vector2(0.42, 0.42)
+	cam2.zoom = Vector2(0.36, 0.36)
 	add_child(cam2)
 	cam2.make_current()
 	cam2.global_position = Vector2(float(x - SPACING) * 0.5 + 100.0, 260)

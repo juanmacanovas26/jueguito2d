@@ -633,6 +633,7 @@ const ENTRIES := [
 	["building_house_palace_cozy", {"category": "building", "label": "Palacio (rosales)"}],
 	["building_mansion", {"category": "building", "label": "Mansión"}],
 	["building_blacksmith", {"category": "building", "label": "Herrería"}],
+	["building_alchemist_shop", {"category": "building", "label": "Tienda: alquimia"}],
 	["building_bank", {"category": "building", "label": "Banco"}],
 	["building_inn", {"category": "building", "label": "Posada"}],
 	["building_temple", {"category": "building", "label": "Templo"}],
@@ -641,6 +642,14 @@ const ENTRIES := [
 	["building_market_textiles", {"category": "building", "label": "Mercado: telas"}],
 	["building_market_spices", {"category": "building", "label": "Mercado: especias"}],
 	["building_dock", {"category": "building", "label": "Muelle"}],
+	["building_city_wall_h", {"category": "building", "label": "Muralla: tramo exterior (S)"}],
+	["building_city_wall_h_b", {"category": "building", "label": "Muralla: tramo estandarte (S)"}],
+	["building_city_wall_n", {"category": "building", "label": "Muralla: tramo interior (N)"}],
+	["building_city_wall_v", {"category": "building", "label": "Muralla: lateral (E/O)"}],
+	["building_city_wall_tower", {"category": "building", "label": "Muralla: torre"}],
+	["building_city_wall_gate_s", {"category": "building", "label": "Muralla: portón exterior (S)"}],
+	["building_city_wall_gate_n", {"category": "building", "label": "Muralla: portón interior (N)"}],
+	["building_city_wall_gate_side", {"category": "building", "label": "Muralla: portón lateral (E/O)"}],
 	["collision_block", {"category": "collision", "label": "Bloquear celda"}],
 ]
 

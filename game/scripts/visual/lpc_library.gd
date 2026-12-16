@@ -71,11 +71,20 @@ static func has_piece(key: String) -> bool:
 
 ## Every layer a piece draws for one animation, already sorted back-to-front by
 ## LPC's zPos. A piece can contribute several layers (a weapon splits into the
-## part behind the body and the part in front of it).
-static func layers_for(piece_key: String, anim: StringName) -> Array:
+## part behind the body and the part in front of it). When `body_type` is
+## "female" (or another bundled body type), uses its dedicated `<bt>_layers`
+## list if present, falling back to the default male `layers`.
+static func layers_for(piece_key: String, anim: StringName, body_type: String = "male") -> Array:
 	var piece := get_piece(piece_key)
+	var src: Array = piece.get("layers", [])
+	if body_type != "" and body_type != "male":
+		var alt_key := "%s_layers" % body_type
+		if piece.has(alt_key):
+			var alt: Array = piece.get(alt_key, [])
+			if not alt.is_empty():
+				src = alt
 	var out: Array = []
-	for layer in piece.get("layers", []):
+	for layer in src:
 		if StringName(str(layer.get("animation", ""))) == anim:
 			out.append(layer)
 	out.sort_custom(func(a, b): return int(a.get("z", 0)) < int(b.get("z", 0)))

@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://ca715hgmhro8m" path="res://tools/validate_feat_rewards.gd" id="1_feats"]
+
+[node name="ValidateFeatRewards" type="Node"]
+script = ExtResource("1_feats")

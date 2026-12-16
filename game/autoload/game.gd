@@ -126,6 +126,9 @@ func spawn_node(node: Node, pos: Vector2, parent: Node = null) -> Node:
 	p.add_child(node)
 	if node is Node2D:
 		(node as Node2D).global_position = pos
+		# Placed after add_child: without this its first frame would be drawn
+		# sliding in from the origin (physics interpolation).
+		node.reset_physics_interpolation()
 	return node
 
 
@@ -137,6 +140,9 @@ func spawn(scene: PackedScene, pos: Vector2, parent: Node = null) -> Node:
 	p.add_child(node)
 	if node is Node2D:
 		(node as Node2D).global_position = pos
+		# Placed after add_child: without this its first frame would be drawn
+		# sliding in from the origin (physics interpolation).
+		node.reset_physics_interpolation()
 	return node
 
 

@@ -160,6 +160,9 @@ func _resolve_click(s: Dictionary) -> void:
 			_refund.call(s)
 		return
 	victim.apply_hit(_hit_data(s, (victim.global_position - caster.global_position).normalized()))
+	var hit_vfx := str(s.get("hit_vfx", ""))
+	if hit_vfx != "":
+		SkillImpactFx.spawn(victim.global_position, hit_vfx, maxf(float(s.get("radius", 24.0)) * 2.8, 32.0))
 
 
 ## Committed at the click, but it lands after `telegraph` seconds — long enough

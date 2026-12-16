@@ -1,0 +1,47 @@
+{
+  "name": "Ember Longsword",
+  "layer_1": {
+    "zPos": 140,
+    "male": "weapon/sword/ember_longsword/",
+    "female": "weapon/sword/ember_longsword/"
+  },
+  "layer_2": {
+    "zPos": 9,
+    "male": "weapon/sword/ember_longsword/universal_behind/",
+    "female": "weapon/sword/ember_longsword/universal_behind/"
+  },
+  "layer_3": {
+    "zPos": -1,
+    "custom_animation": "slash_oversize",
+    "male": "weapon/sword/ember_longsword/attack_slash/behind/",
+    "female": "weapon/sword/ember_longsword/attack_slash/behind/"
+  },
+  "layer_4": {
+    "zPos": 150,
+    "custom_animation": "slash_oversize",
+    "male": "weapon/sword/ember_longsword/attack_slash/",
+    "female": "weapon/sword/ember_longsword/attack_slash/"
+  },
+  "layer_5": {
+    "zPos": -1,
+    "custom_animation": "thrust_oversize",
+    "male": "weapon/sword/ember_longsword/attack_thrust/behind/",
+    "female": "weapon/sword/ember_longsword/attack_thrust/behind/"
+  },
+  "layer_6": {
+    "zPos": 150,
+    "custom_animation": "thrust_oversize",
+    "male": "weapon/sword/ember_longsword/attack_thrust/",
+    "female": "weapon/sword/ember_longsword/attack_thrust/"
+  },
+  "variants": [
+    "ember_longsword"
+  ],
+  "animations": [
+    "walk",
+    "hurt",
+    "slash_oversize",
+    "thrust_oversize"
+  ],
+  "type_name": "weapon"
+}

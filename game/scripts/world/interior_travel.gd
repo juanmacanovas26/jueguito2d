@@ -102,11 +102,14 @@ func _move_player(pos: Vector2) -> void:
 	if player == null:
 		return
 	player.global_position = pos
+	player.reset_physics_interpolation()
 	if player is CharacterBody2D:
 		(player as CharacterBody2D).velocity = Vector2.ZERO
 	# Sin esto la cámara cruzaría el mapa entero suavizando hasta la sala.
 	var camera := player.get_node_or_null("Camera2D") as Camera2D
-	if camera != null:
+	if camera is PixelCamera:
+		(camera as PixelCamera).snap_to_target()
+	elif camera != null:
 		camera.reset_smoothing()
 
 

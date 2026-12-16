@@ -3,24 +3,65 @@
 [ext_resource type="Script" uid="uid://ddegt7dqwplbm" path="res://scripts/ui/skill_bar.gd" id="1_bar"]
 
 [node name="SkillBar" type="Control" unique_id=2068189031]
+custom_minimum_size = Vector2(564, 88)
 layout_mode = 3
+anchors_preset = 0
+mouse_filter = 2
+script = ExtResource("1_bar")
+
+[node name="BarsVBox" type="VBoxContainer" parent="." unique_id=10315550]
+layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-script = ExtResource("1_bar")
+theme_override_constants/separation = 4
+alignment = 2
 
-[node name="SlotRow" type="HBoxContainer" parent="." unique_id=10315552]
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-grow_horizontal = 2
-grow_vertical = 2
+[node name="UpperRow" type="HBoxContainer" parent="BarsVBox" unique_id=10315551]
+layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 3
+alignment = 0
+
+[node name="MainWrap" type="HBoxContainer" parent="BarsVBox" unique_id=10315553]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 5
+alignment = 0
+
+[node name="SlotRow" type="HBoxContainer" parent="BarsVBox/MainWrap" unique_id=10315552]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 3
+alignment = 0
+
+[node name="PagerCol" type="VBoxContainer" parent="BarsVBox/MainWrap" unique_id=10315554]
+custom_minimum_size = Vector2(22, 42)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 1
 alignment = 1
+
+[node name="PageUpBtn" type="Button" parent="BarsVBox/MainWrap/PagerCol" unique_id=10315555]
+custom_minimum_size = Vector2(20, 13)
+layout_mode = 2
+tooltip_text = "Pagina anterior de habilidades"
+theme_override_font_sizes/font_size = 8
+text = "^"
+
+[node name="PageLabel" type="Label" parent="BarsVBox/MainWrap/PagerCol" unique_id=10315556]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.86, 0.52, 1)
+theme_override_font_sizes/font_size = 10
+text = "1"
+horizontal_alignment = 1
+
+[node name="PageDownBtn" type="Button" parent="BarsVBox/MainWrap/PagerCol" unique_id=10315557]
+custom_minimum_size = Vector2(20, 13)
+layout_mode = 2
+tooltip_text = "Pagina siguiente de habilidades"
+theme_override_font_sizes/font_size = 8
+text = "v"

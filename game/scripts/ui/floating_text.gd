@@ -25,6 +25,9 @@ func setup(text: String, color: Color, world_pos: Vector2, size: int = 16) -> vo
 
 
 func _ready() -> void:
+	# Moved every drawn frame, not on the physics tick: physics interpolation
+	# would draw it a tick behind and stepping.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var tween := create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(self, "position:y", position.y - 34.0, 0.7) \

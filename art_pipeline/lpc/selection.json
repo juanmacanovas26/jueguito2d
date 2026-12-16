@@ -6,6 +6,9 @@
   "so anything you drop in by hand following the LPC layout also just works."
  ],
  "body_type": "male",
+ "extra_body_types": [
+  "female"
+ ],
  "animations": {
   "_comment": "game animation -> LPC animation. The attack_* variants are picked per weapon (see ItemDB attack_anim).",
   "idle": "idle",
@@ -32,10 +35,14 @@
   ],
   "head": [
    "Human Male",
+   "Human Female",
    "Orc male",
+   "Orc female",
    "Skeleton",
    "Lizard male",
+   "Lizard female",
    "Minotaur",
+   "Minotaur female",
    "Vampire"
   ],
   "hair": [
@@ -48,12 +55,26 @@
    "Spiked",
    "Swoop",
    "Curly short",
-   "Bob"
+   "Bob",
+   "Ponytail",
+   "High ponytail",
+   "Braid",
+   "Princess",
+   "Pigtails",
+   "Long straight",
+   "Pixie",
+   "Thick Eyebrows",
+   "Thin Eyebrows",
+   "5 O'clock Shadow",
+   "Trimmed Beard",
+   "Medium Beard",
+   "Winter Beard"
   ],
   "torso": [
    "Leather",
    "Legion",
    "Plate",
+   "Obsidian Plate",
    "Chainmail",
    "Longsleeve"
   ],
@@ -69,11 +90,13 @@
    "Bascinet",
    "Greathelm",
    "Kettle helm",
-   "Spangenhelm"
+   "Spangenhelm",
+   "Wizard Hat"
   ],
   "weapon": [
    "Arming Sword",
    "Longsword",
+   "Ember Longsword",
    "Dagger",
    "Rapier",
    "Saber",

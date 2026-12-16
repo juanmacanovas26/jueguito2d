@@ -13,6 +13,9 @@ extends Node2D
 ## Rust/Valheim/Fortnite-style building tools give before you commit.
 
 func _ready() -> void:
+	# Moved every drawn frame, not on the physics tick: physics interpolation
+	# would draw it a tick behind and stepping.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	z_as_relative = false
 	z_index = 100
 

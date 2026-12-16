@@ -1,0 +1,19 @@
+{
+  "name": "Wizard Hat",
+  "layer_1": {
+    "zPos": 130,
+    "male": "hat/wizard_custom/male/",
+    "female": "hat/wizard_custom/male/"
+  },
+  "animations": [
+    "spellcast",
+    "thrust",
+    "walk",
+    "slash",
+    "shoot",
+    "hurt",
+    "idle",
+    "run"
+  ],
+  "type_name": "hat"
+}

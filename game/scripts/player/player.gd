@@ -144,7 +144,11 @@ const ProjectileScene := preload("res://scenes/combat/projectile.tscn")
 @onready var progression: Skills = $Skills
 @onready var anim_timer: Timer = $AnimTimer
 @onready var gcd_timer: Timer = $GcdTimer
-@onready var camera: Camera2D = $Camera2D
+## PixelCamera: follows where the player is drawn (physics interpolation) at
+## a whole-screen-pixel gap so the character never trembles while walking,
+## at any window size or refresh rate (see pixel_camera.gd). After moving the
+## player by hand, call reset_physics_interpolation().
+@onready var camera: PixelCamera = $Camera2D
 @onready var skills: SkillCaster = $SkillCaster
 @onready var aimer: SkillAimer = $SkillAimer
 @onready var guard_fx: Polygon2D = $GuardFx
@@ -152,6 +156,7 @@ const ProjectileScene := preload("res://scenes/combat/projectile.tscn")
 
 
 var state: State = State.FREE
+var character_name: String = ""
 var kit: Kit = Kit.WARRIOR
 ## Abilities this character can actually cast — the open skill network
 ## (docs/GDD.md: "cualquier personaje puede aprender cualquier skill"),
@@ -159,6 +164,11 @@ var kit: Kit = Kit.WARRIOR
 ## and _switch_kit_live(). Populated in _ready()/apply_save_data(); never
 ## empty in practice.
 var known_abilities: Array[String] = []
+## Optional custom WoW Action Bar mapping (int slot_index 0..47 -> String skill_id).
+## Empty until the player explicitly assigns/clears a slot in the Spellbook (K),
+## preserving 1:1 sequential mapping of known_abilities by default.
+var action_bar_slots: Dictionary = {}
+var action_bar_version: int = 0
 var defend_style: DefendStyle = DefendStyle.SHIELD
 var stamina: float = MAX_STAMINA
 var mana: float = MAX_MANA
@@ -250,7 +260,9 @@ func _ready() -> void:
 	if inventory:
 		inventory.changed.connect(_on_inventory_changed)
 		inventory.item_added.connect(_on_item_added)
-		if DEBUG_GIVE_EVERYTHING:
+		# Only populate the full debug catalog in Modo Test — production
+		# characters created in CharacterSelect earn their gear through play.
+		if DEBUG_GIVE_EVERYTHING and SaveSystem.test_mode:
 			for item_id in ItemDB.ITEMS:
 				if str(item_id) == "gold_coin":
 					continue
@@ -328,6 +340,8 @@ func _physics_process(delta: float) -> void:
 ## mean different things once a character has learned abilities outside
 ## their starting kit's default set. See learn_ability().
 func _handle_skill_input() -> void:
+	if ActionKeybinds.is_input_suppressed():
+		return
 	if state == State.DEAD or skills.is_casting():
 		if aimer.is_aiming():
 			aimer.cancel()
@@ -339,7 +353,11 @@ func _handle_skill_input() -> void:
 		# Presentation reads this every frame rather than only at arm time, so
 		# unequipping mid-aim (or aiming before ever having gear) still warns.
 		var armed_skill := SkillDB.get_skill(armed)
-		aimer.blocked = bool(armed_skill.get("requires_bow", false)) and not (has_bow() and has_arrows())
+		var missing_bow := bool(armed_skill.get("requires_bow", false)) and not (has_bow() and has_arrows())
+		var mana_cost := float(armed_skill.get("mana_cost", 0.0))
+		var stam_cost := float(armed_skill.get("stamina_cost", 0.0))
+		var missing_res := (mana_cost > 0.0 and mana < mana_cost) or (stam_cost > 0.0 and stamina < stam_cost)
+		aimer.blocked = missing_bow or missing_res
 		if Input.is_action_just_pressed("guard"):
 			aimer.cancel()
 			return
@@ -350,11 +368,14 @@ func _handle_skill_input() -> void:
 			_skill_click_consumed = true
 			return
 
-	var loadout := known_abilities
-	for i in loadout.size():
-		if not Input.is_action_just_pressed("skill_%d" % (i + 1)):
+	var page: int = int(get_meta("action_bar_page", 0))
+	var page_off: int = 0 if page == 0 else (24 + (page - 1) * 12)
+	for i in range(4):
+		if not Input.is_action_just_pressed("skill_%d" % (i + 1), true):
 			continue
-		var id := str(loadout[i])
+		var id: String = get_action_slot(page_off + i)
+		if id == "":
+			continue
 		if aimer.is_aiming() and aimer.current_skill() == id:
 			aimer.cancel()          # pressing it again puts it away
 			return
@@ -458,12 +479,13 @@ func _on_telegraph_placed(_skill_id: String, pos: Vector2, radius: float, delay:
 
 
 func _handle_hotkeys() -> void:
-	if Input.is_action_just_pressed("kit_warrior"):
-		_switch_kit_live(Kit.WARRIOR)
-	elif Input.is_action_just_pressed("kit_mage"):
-		_switch_kit_live(Kit.MAGE)
-	elif Input.is_action_just_pressed("kit_archer"):
-		_switch_kit_live(Kit.ARCHER)
+	if SaveSystem.test_mode:
+		if Input.is_action_just_pressed("kit_warrior"):
+			_switch_kit_live(Kit.WARRIOR)
+		elif Input.is_action_just_pressed("kit_mage"):
+			_switch_kit_live(Kit.MAGE)
+		elif Input.is_action_just_pressed("kit_archer"):
+			_switch_kit_live(Kit.ARCHER)
 	if Input.is_action_just_pressed("auto_gather"):
 		auto_gather = not auto_gather
 		_last_defense_msg = "Auto-gather ON" if auto_gather else "Auto-gather OFF"
@@ -496,6 +518,8 @@ func _switch_kit_live(k: Kit) -> void:
 	if progression:
 		progression.points.clear()
 	known_abilities.assign(SkillDB.loadout_for(_kit_name().to_lower()))
+	action_bar_slots.clear()
+	action_bar_version += 1
 	_apply_derived_stats()
 	_emit_stats()
 
@@ -1186,6 +1210,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE:
 		global_position = get_global_mouse_position()
+		reset_physics_interpolation()
 
 
 func _apply_move(delta: float, speed_mul: float) -> void:
@@ -1443,7 +1468,89 @@ func learn_ability(skill_id: String) -> bool:
 	if not SkillDB.has_skill(skill_id) or known_abilities.has(skill_id):
 		return false
 	known_abilities.append(skill_id)
+	# If the player has customized their WoW action bar, auto-place newly
+	# discovered skills in the first open slot so they're usable right away.
+	if not action_bar_slots.is_empty():
+		for idx in range(48):
+			if not action_bar_slots.has(idx) or str(action_bar_slots.get(idx, "")) == "":
+				action_bar_slots[idx] = skill_id
+				break
+	action_bar_version += 1
 	return true
+
+
+func get_action_slot(slot_idx: int) -> String:
+	if slot_idx < 0 or slot_idx >= 48:
+		return ""
+	if action_bar_slots.is_empty():
+		return str(known_abilities[slot_idx]) if slot_idx < known_abilities.size() else ""
+	var sid: String = str(action_bar_slots.get(slot_idx, ""))
+	if sid != "" and not known_abilities.has(sid):
+		return ""
+	return sid
+
+
+func ensure_custom_action_bar() -> void:
+	if not action_bar_slots.is_empty():
+		return
+	for i in range(known_abilities.size()):
+		action_bar_slots[i] = str(known_abilities[i])
+
+
+func assign_action_slot(slot_idx: int, skill_id: String) -> bool:
+	if slot_idx < 0 or slot_idx >= 48:
+		return false
+	if not SkillDB.has_skill(skill_id) or not known_abilities.has(skill_id):
+		return false
+	ensure_custom_action_bar()
+	# Move ability cleanly without leaving duplicates on the bar.
+	var to_erase: Array[int] = []
+	for k: Variant in action_bar_slots.keys():
+		if str(action_bar_slots[k]) == skill_id:
+			to_erase.append(int(k))
+	for k_i: int in to_erase:
+		action_bar_slots.erase(k_i)
+	action_bar_slots[slot_idx] = skill_id
+	action_bar_version += 1
+	return true
+
+
+func clear_action_slot(slot_idx: int) -> void:
+	if slot_idx < 0 or slot_idx >= 48:
+		return
+	ensure_custom_action_bar()
+	if action_bar_slots.has(slot_idx):
+		action_bar_slots.erase(slot_idx)
+		action_bar_version += 1
+
+
+## World-of-Warcraft Shift+Drag / Shift+Click move or swap between two Action Bar slots.
+func swap_or_move_action_slot(from_idx: int, to_idx: int) -> bool:
+	if from_idx < 0 or from_idx >= 48 or to_idx < 0 or to_idx >= 48 or from_idx == to_idx:
+		return false
+	var src_id: String = get_action_slot(from_idx)
+	if src_id == "":
+		return false
+	ensure_custom_action_bar()
+	var dst_id: String = get_action_slot(to_idx)
+	action_bar_slots[to_idx] = src_id
+	if dst_id != "":
+		action_bar_slots[from_idx] = dst_id
+	else:
+		action_bar_slots.erase(from_idx)
+	action_bar_version += 1
+	return true
+
+
+func slot_of_ability(skill_id: String) -> int:
+	if skill_id == "":
+		return -1
+	if action_bar_slots.is_empty():
+		return known_abilities.find(skill_id)
+	for k: Variant in action_bar_slots.keys():
+		if str(action_bar_slots[k]) == skill_id:
+			return int(k)
+	return -1
 
 
 ## Fires an offer once `points` has just crossed a DISCOVERY_THRESHOLDS entry
@@ -1518,6 +1625,128 @@ func _weapon_dmg_bonus() -> float:
 
 func _weapon_spell_bonus() -> float:
 	return float(_weapon_def.get("spell_bonus", 0.0)) if not _weapon_def.is_empty() else 0.0
+
+
+## Extensible WoW-style combat stats snapshot for the Character Sheet UI.
+## Grouped into sections so future combat stats (Crit %, Haste, Lifesteal,
+## Resistances, etc.) appear automatically in the HUD without scene rewrites.
+func get_combat_stats() -> Array[Dictionary]:
+	var max_hp_val: float = health.max_hp if health != null else BASE_HP
+	var vit_pts: float = _skill_points("vitality")
+	var melee_base: float = _melee_base_damage()
+	var melee_bonus: float = _weapon_dmg_bonus()
+	var spell_base: float = _spell_base_damage()
+	var spell_bonus: float = _weapon_spell_bonus()
+	var ranged_base: float = _ranged_base_damage()
+	var def_total: float = total_defense()
+	var def_pct: float = defense_reduction() * 100.0
+	var gcd_val: float = GCD * 0.82 if kit == Kit.ARCHER else GCD
+
+	var guard_val: String = "Parry %.2fs" % PARRY_WINDOW
+	var guard_tip: String = "Ventana de parry perfecto al pulsar RMB."
+	var guard_boosted: bool = false
+	var eff_style: DefendStyle = effective_defend_style()
+	if eff_style == DefendStyle.SHIELD:
+		var blk_pct: int = int(round((1.0 - shield_block_mul()) * 100.0))
+		guard_val = "%d%% Bloq." % blk_pct
+		guard_tip = "Mitigacion con escudo alzado (RMB). Escala con la defensa del escudo."
+		guard_boosted = blk_pct > 55
+	elif eff_style == DefendStyle.ENERGY:
+		var en_pct: int = int(round((1.0 - ENERGY_BLOCK_MUL) * 100.0))
+		guard_val = "%d%% Barrera" % en_pct
+		guard_tip = "Barrera arcana (RMB): absorbe %d%% consumiendo mana." % en_pct
+		guard_boosted = true
+
+	var total_sk: float = progression.total_points() if progression != null else 0.0
+	return [
+		{
+			"section": "OFENSIVA",
+			"rows": [
+				{
+					"label": "Dano Melee",
+					"value": "%d" % int(round(melee_base + melee_bonus)),
+					"boosted": melee_bonus > 0.0,
+					"tooltip": "Base %.1f (Espadas %.1f) + Arma %.0f" % [melee_base, _skill_points("heavy_swords"), melee_bonus],
+				},
+				{
+					"label": "Poder Hechizo",
+					"value": "%d" % int(round(spell_base + spell_bonus)),
+					"boosted": spell_bonus > 0.0,
+					"tooltip": "Base %.1f (Hechiceria %.1f) + Arma %.0f" % [spell_base, _skill_points("spellcraft"), spell_bonus],
+				},
+				{
+					"label": "Dano Rango",
+					"value": "%d" % int(round(ranged_base + melee_bonus)),
+					"boosted": melee_bonus > 0.0,
+					"tooltip": "Base %.1f (Punteria %.1f) + Arma %.0f" % [ranged_base, _skill_points("archery"), melee_bonus],
+				},
+				{
+					"label": "Cadencia (GCD)",
+					"value": "%.2fs" % gcd_val,
+					"boosted": kit == Kit.ARCHER,
+					"tooltip": "Tiempo minimo entre ataques consecutivos.",
+				},
+			],
+		},
+		{
+			"section": "DEFENSA",
+			"rows": [
+				{
+					"label": "Armadura",
+					"value": "%d" % int(round(def_total)),
+					"boosted": def_total > 0.0,
+					"tooltip": "Defensa total sumada de todas las piezas equipadas.",
+				},
+				{
+					"label": "Mitigacion",
+					"value": "%.1f%%" % def_pct,
+					"boosted": def_pct >= 20.0,
+					"tooltip": "Reduccion de dano fisico: %.0f / (%.0f + %.0f)" % [def_total, def_total, DEFENSE_SOFTCAP],
+				},
+				{
+					"label": "Guardia (RMB)",
+					"value": guard_val,
+					"boosted": guard_boosted,
+					"tooltip": guard_tip,
+				},
+			],
+		},
+		{
+			"section": "ATRIBUTOS",
+			"rows": [
+				{
+					"label": "Vida Max",
+					"value": "%d" % int(round(max_hp_val)),
+					"boosted": max_hp_val > BASE_HP,
+					"tooltip": "Base %.0f + Vitalidad (%.1f x %.1f)" % [BASE_HP, vit_pts, HP_PER_VITALITY],
+				},
+				{
+					"label": "Mana Max",
+					"value": "%d" % int(round(MAX_MANA)),
+					"boosted": false,
+					"tooltip": "Regeneracion: %.0f / seg tras %.2fs" % [MANA_REGEN, MANA_REGEN_DELAY],
+				},
+				{
+					"label": "Energia Max",
+					"value": "%d" % int(round(MAX_STAMINA)),
+					"boosted": false,
+					"tooltip": "Regeneracion: %.0f / seg | Esquive: %.0f" % [STAMINA_REGEN, DODGE_COST],
+				},
+				{
+					"label": "Velocidad",
+					"value": "%d" % int(round(MOVE_SPEED)),
+					"boosted": false,
+					"tooltip": "Base %.0f | Sprint: %.0f (x%.2f)" % [MOVE_SPEED, MOVE_SPEED * SPRINT_MULT, SPRINT_MULT],
+				},
+				{
+					"label": "Skills Totales",
+					"value": "%.0f/%.0f" % [total_sk, Skills.TOTAL_CAP],
+					"boosted": total_sk >= 50.0,
+					"tooltip": "Progreso combinado de todas las disciplinas.",
+				},
+			],
+		},
+	]
 
 
 func equip_weapon(item_id: String) -> bool:
@@ -1949,6 +2178,8 @@ func _update_hero_sprite() -> void:
 
 func respawn(pos: Vector2) -> void:
 	global_position = pos
+	reset_physics_interpolation()
+	camera.snap_to_target()
 	health.is_dead = false
 	health.hp = health.max_hp
 	stamina = MAX_STAMINA
@@ -1971,10 +2202,22 @@ func get_save_data() -> Dictionary:
 	var pos: Vector2 = global_position
 	if Game.interior_return_position is Vector2:
 		pos = Game.interior_return_position
+	var saved_bar: Dictionary = {}
+	for k: Variant in action_bar_slots.keys():
+		var sid: String = str(action_bar_slots[k])
+		if sid != "":
+			saved_bar[str(int(k))] = sid
 	return {
+		"name": character_name,
+		"body_type": visual.body_type if visual else "male",
+		"head_piece": visual.head_piece if visual else "head/Human Male",
+		"hair_piece": visual.hair_piece if visual else "hair/Spiked",
+		"eyebrows_piece": visual.eyebrows_piece if visual else "",
+		"beard_piece": visual.beard_piece if visual else "",
 		"position": {"x": pos.x, "y": pos.y},
 		"kit": int(kit),
 		"known_abilities": known_abilities.duplicate(),
+		"action_bar_slots": saved_bar,
 		"skills": progression.get_snapshot() if progression else {},
 		"hp": health.hp,
 		"mana": mana,
@@ -1985,11 +2228,85 @@ func get_save_data() -> Dictionary:
 	}
 
 
+## Initializes a freshly created production character from the Character Creator
+## (chosen name, LPC race/head, hairstyle, and starting vocation kit + gear).
+func apply_new_character(profile: Dictionary) -> void:
+	character_name = str(profile.get("name", "Aventurero"))
+	if visual:
+		var bt := str(profile.get("body_type", "male"))
+		var head_p := str(profile.get("head_piece", visual.head_piece))
+		var hair_p := str(profile.get("hair_piece", visual.hair_piece))
+		var brow_p := str(profile.get("eyebrows_piece", ""))
+		var beard_p := str(profile.get("beard_piece", ""))
+		visual.set_appearance(visual.body_piece, head_p, hair_p, bt, brow_p, beard_p)
+
+	if inventory:
+		for slot in _SLOT_FIELDS.keys():
+			unequip(slot)
+		inventory.clear()
+		inventory.gold = 25
+
+	var chosen_kit: Kit = int(profile.get("kit", Kit.WARRIOR)) as Kit
+	_set_kit(chosen_kit)
+	known_abilities.clear()
+	known_abilities.assign(SkillDB.loadout_for(_kit_name().to_lower()))
+	action_bar_slots.clear()
+	action_bar_version += 1
+	if progression:
+		progression.load_snapshot({})
+	_apply_derived_stats()
+	health.hp = health.max_hp
+	mana = MAX_MANA
+	stamina = MAX_STAMINA
+
+	# Give modest production starter gear matching the chosen class.
+	var starter_gear: Dictionary = {
+		"armor": "longsleeve_shirt",
+		"legs": "pants",
+		"feet": "basic_boots",
+	}
+	match chosen_kit:
+		Kit.WARRIOR:
+			starter_gear["weapon"] = "arming_sword"
+			starter_gear["secondary"] = "plus_shield"
+			if inventory:
+				inventory.add_item("health_potion", 2)
+		Kit.MAGE:
+			starter_gear["weapon"] = "simple_staff"
+			if inventory:
+				inventory.add_item("mana_potion", 2)
+				inventory.add_item("health_potion", 1)
+		Kit.ARCHER:
+			starter_gear["weapon"] = "slingshot"
+			starter_gear["secondary"] = "quiver"
+			if inventory:
+				inventory.add_item("health_potion", 2)
+
+	for slot in starter_gear.keys():
+		var item_id := str(starter_gear[slot])
+		if inventory and _SLOT_EQUIP_METHODS.has(slot):
+			inventory.add_item(item_id, 1)
+			call(_SLOT_EQUIP_METHODS[slot], item_id)
+
+	health.health_changed.emit(health.hp, health.max_hp)
+	_emit_stats()
+
+
 ## Restores a snapshot produced by get_save_data(). Gear is put back through
 ## the normal equip_*() calls (after returning it to the bag first) so the
 ## swap-back-into-inventory bookkeeping those methods already do doesn't need
 ## a second implementation here.
 func apply_save_data(data: Dictionary) -> void:
+	character_name = str(data.get("name", ""))
+	if visual and (data.has("head_piece") or data.has("hair_piece") or data.has("body_type") or data.has("eyebrows_piece") or data.has("beard_piece")):
+		visual.set_appearance(
+			visual.body_piece,
+			str(data.get("head_piece", visual.head_piece)),
+			str(data.get("hair_piece", visual.hair_piece)),
+			str(data.get("body_type", visual.body_type)),
+			str(data.get("eyebrows_piece", visual.eyebrows_piece)),
+			str(data.get("beard_piece", visual.beard_piece))
+		)
 	if inventory:
 		inventory.clear()
 		for s in data.get("inventory", []):
@@ -2015,6 +2332,16 @@ func apply_save_data(data: Dictionary) -> void:
 	if known_abilities.is_empty():
 		known_abilities.assign(SkillDB.loadout_for(_kit_name().to_lower()))
 
+	action_bar_slots.clear()
+	var loaded_bar: Variant = data.get("action_bar_slots", {})
+	if typeof(loaded_bar) == TYPE_DICTIONARY:
+		for k: Variant in (loaded_bar as Dictionary).keys():
+			var slot_i: int = int(str(k))
+			var sid: String = str((loaded_bar as Dictionary)[k])
+			if slot_i >= 0 and slot_i < 48 and known_abilities.has(sid):
+				action_bar_slots[slot_i] = sid
+	action_bar_version += 1
+
 	var equipped: Dictionary = data.get("equipped", {})
 	for slot in equipped.keys():
 		var item_id := str(equipped[slot])
@@ -2026,6 +2353,9 @@ func apply_save_data(data: Dictionary) -> void:
 	var pos: Dictionary = data.get("position", {})
 	if pos.has("x") and pos.has("y"):
 		global_position = Vector2(float(pos.x), float(pos.y))
+		reset_physics_interpolation()
+		if camera:
+			camera.snap_to_target()
 
 	health.health_changed.emit(health.hp, health.max_hp)
 	_emit_stats()

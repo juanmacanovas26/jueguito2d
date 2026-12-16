@@ -134,6 +134,22 @@ func _check_round_trip_in_memory() -> void:
 	_expect(is_equal_approx(q.stamina, 55.0), "stamina restored")
 	_expect(q.health.hp < q.health.max_hp, "hp restored below max (was damaged when saved)")
 
+	# Production character profile fields (name + gender + LPC appearance) round-trip cleanly.
+	p.character_name = "Lyra"
+	p.visual.set_appearance("body/Body Color", "head/Orc female", "hair/Long", "female")
+	var named_data: Dictionary = p.get_save_data()
+	q.apply_save_data(named_data)
+	_expect(q.character_name == "Lyra", "character name restored")
+	_expect(q.visual.body_type == "female", "character gender (body_type) restored")
+	_expect(q.visual.head_piece == "head/Orc female" and q.visual.hair_piece == "hair/Long",
+		"character LPC appearance (race/hair) restored")
+
+	# Multi-slot roster locking contract (3 unlocked, 3 locked).
+	_expect(SaveSystem.is_slot_unlocked(0) and SaveSystem.is_slot_unlocked(2),
+		"slots 0..2 are unlocked")
+	_expect(not SaveSystem.is_slot_unlocked(3) and not SaveSystem.is_slot_unlocked(5),
+		"slots 3..5 are locked for account expansion")
+
 	p.free()
 	q.free()
 

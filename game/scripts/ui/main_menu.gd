@@ -1,32 +1,61 @@
 extends Control
-## Entry point (project.godot run/main_scene). Only one overworld zone is
-## live at a time, so both New Game and Continue point at it directly; once
-## Fase 3 adds more zones, Continue should read the saved "zone" path instead.
+## Entry point (project.godot run/main_scene).
+##
+## Splits cleanly between:
+##   1) Production Mode ("JUGAR — Mis Personajes"): opens the 6-slot Character
+##      Select & Character Creator screen (`character_select.tscn`).
+##   2) Modo Test ("Modo Test (Nuevo)" / "Modo Test (Continuar)"): boots
+##      directly into the sandbox zone using the legacy `user://savegame.json`.
 
-## The MVP zone being built (town + surrounding field, 8000x6000). The older
-## pradera.tscn is deliberately left in the project as a scratch/test zone —
-## it still opens and plays, it just isn't what the menu boots into any more.
 const ZONE_SCENE := "res://scenes/world/praderas_del_alba.tscn"
+const CHAR_SELECT_SCENE := "res://scenes/ui/character_select.tscn"
 
-@onready var new_game_button: Button = $Center/VBox/NewGameButton
-@onready var continue_button: Button = $Center/VBox/ContinueButton
-@onready var quit_button: Button = $Center/VBox/QuitButton
+@onready var background: ColorRect = $Background
+@onready var card: PanelContainer = $Center/Card
+@onready var play_button: Button = $Center/Card/VBox/PlayButton
+@onready var new_game_button: Button = $Center/Card/VBox/TestRow/NewGameButton
+@onready var continue_button: Button = $Center/Card/VBox/TestRow/ContinueButton
+@onready var quit_button: Button = $Center/Card/VBox/QuitButton
+@onready var footer: Label = $Footer
 
 
 func _ready() -> void:
-	continue_button.disabled = not SaveSystem.has_save()
-	new_game_button.pressed.connect(_on_new_game_pressed)
-	continue_button.pressed.connect(_on_continue_pressed)
+	theme = UiTheme.get_theme()
+	UiTheme.apply_menu_backdrop(background)
+	card.add_theme_stylebox_override("panel", UiTheme.make_hd_window_box(34, 30, 42))
+	OrnamentFrame.attach(card, OrnamentFrame.Style.WINDOW, Color(0.92, 0.22, 0.24, 1.0))
+	UiTheme.style_primary_button(play_button)
+	UiTheme.style_test_button(new_game_button)
+	UiTheme.style_test_button(continue_button)
+
+	continue_button.disabled = not SaveSystem.has_test_save()
+
+	# Reflect current character count in the footer.
+	var occupied := 0
+	for slot_info: Dictionary in SaveSystem.list_character_slots():
+		if bool(slot_info.get("occupied", false)):
+			occupied += 1
+	footer.text = "v0.3 Pre-Alfa  •  Praderas del Alba  •  %d/%d personajes creados (%d slots bloqueados)" % [
+		occupied, SaveSystem.UNLOCKED_SLOTS, SaveSystem.TOTAL_SLOTS - SaveSystem.UNLOCKED_SLOTS
+	]
+
+	play_button.pressed.connect(_on_play_pressed)
+	new_game_button.pressed.connect(_on_test_new_pressed)
+	continue_button.pressed.connect(_on_test_continue_pressed)
 	quit_button.pressed.connect(_on_quit_pressed)
 
 
-func _on_new_game_pressed() -> void:
-	SaveSystem.pending_load = false
+func _on_play_pressed() -> void:
+	get_tree().change_scene_to_file(CHAR_SELECT_SCENE)
+
+
+func _on_test_new_pressed() -> void:
+	SaveSystem.enter_test_mode(false)
 	get_tree().change_scene_to_file(ZONE_SCENE)
 
 
-func _on_continue_pressed() -> void:
-	SaveSystem.pending_load = true
+func _on_test_continue_pressed() -> void:
+	SaveSystem.enter_test_mode(true)
 	get_tree().change_scene_to_file(ZONE_SCENE)
 
 

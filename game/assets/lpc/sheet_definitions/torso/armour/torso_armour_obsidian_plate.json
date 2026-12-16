@@ -1,0 +1,19 @@
+{
+  "name": "Obsidian Plate",
+  "layer_1": {
+    "zPos": 60,
+    "male": "torso/armour/obsidian_plate/male/",
+    "female": "torso/armour/obsidian_plate/male/"
+  },
+  "animations": [
+    "spellcast",
+    "thrust",
+    "walk",
+    "slash",
+    "shoot",
+    "hurt",
+    "idle",
+    "run"
+  ],
+  "type_name": "armour"
+}

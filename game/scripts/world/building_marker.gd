@@ -85,17 +85,21 @@ const _PATHS := {
 	"bank": "res://assets/world/buildings/bank.png",
 	"inn": "res://assets/world/buildings/inn.png",
 	"temple": "res://assets/world/buildings/temple.png",
-	"blacksmith": {
-		"n": "res://assets/world/buildings/blacksmith_n.png",
-		"e": "res://assets/world/buildings/blacksmith_e.png",
-		"s": "res://assets/world/buildings/blacksmith_s.png",
-		"w": "res://assets/world/buildings/blacksmith_w.png",
-	},
+	"blacksmith": "res://assets/world/buildings/blacksmith.png",
+	"alchemist_shop": "res://assets/world/buildings/alchemist_shop.png",
 	"general_goods": "res://assets/world/buildings/general_goods.png",
 	"market_produce": "res://assets/world/buildings/market_produce.png",
 	"market_textiles": "res://assets/world/buildings/market_textiles.png",
 	"market_spices": "res://assets/world/buildings/market_spices.png",
 	"dock": "res://assets/world/buildings/dock.png",
+	"city_wall_h": "res://assets/world/buildings/city_wall_h.png",
+	"city_wall_h_b": "res://assets/world/buildings/city_wall_h_b.png",
+	"city_wall_n": "res://assets/world/buildings/city_wall_n.png",
+	"city_wall_v": "res://assets/world/buildings/city_wall_v.png",
+	"city_wall_tower": "res://assets/world/buildings/city_wall_tower.png",
+	"city_wall_gate_s": "res://assets/world/buildings/city_wall_gate_s.png",
+	"city_wall_gate_n": "res://assets/world/buildings/city_wall_gate_n.png",
+	"city_wall_gate_side": "res://assets/world/buildings/city_wall_gate_side.png",
 }
 
 const _FACING_KEYS := ["n", "e", "s", "w"]
@@ -127,18 +131,15 @@ const FIXED_FRONT_KINDS: Array[String] = [
 	"house_grand_gothic", "house_grand_cozy",
 	"house_palace_common", "house_palace_noble", "house_palace_mage",
 	"house_palace_gothic", "house_palace_cozy",
-	"mansion", "bank", "general_goods", "inn", "temple",
+	"mansion", "bank", "general_goods", "inn", "temple", "blacksmith", "alchemist_shop",
+	"dock", "market_produce", "market_spices", "market_textiles",
+	"city_wall_h", "city_wall_h_b", "city_wall_n", "city_wall_v", "city_wall_tower",
+	"city_wall_gate_s", "city_wall_gate_n", "city_wall_gate_side",
 ]
 
-## Buildings placed against a directional constraint (a market stall facing
-## a street, a forge archway, a dock's pier reaching toward water) — these
-## rotate in the 4 cardinal directions instead of free 45° steps, and
-## instead of being locked to 0 like FIXED_FRONT_KINDS. See placement_for().
-## Not every member has directional art yet (see has_directional_art()) —
-## one without it just rotates its single sprite the old way as a stand-in.
-const CARDINAL_ROTATE_KINDS: Array[String] = [
-	"market_produce", "market_textiles", "market_spices", "blacksmith", "dock",
-]
+## Buildings placed against a directional constraint (4 cardinal directions).
+## Currently empty while all buildings use front orthographic elevation art.
+const CARDINAL_ROTATE_KINDS: Array[String] = []
 
 
 ## True when `id` has a real 4-sprite set (a Dictionary in _PATHS) rather
@@ -309,6 +310,11 @@ func _load_texture() -> void:
 ## missing PNG degrades to "placeable like any other prop" rather than
 ## silently refusing every click.
 static func clearance_for(id: String) -> float:
+	# Piezas modulares de muralla se encastran pegadas unas contra otras (torre
+	# contra tramo H/V, tramo contra portón): usar la altura del sprite como
+	# radio mínimo forzaba un hueco de ~70px entre torre y muro.
+	if id.begins_with("city_wall_"):
+		return 24.0
 	var path := texture_path(id, 0)
 	if path == "" or not ResourceLoader.exists(path):
 		return 20.0

@@ -207,7 +207,7 @@ func _check_hud_build_panel_wiring() -> void:
 	await get_tree().process_frame
 
 	var expected_ids := BuildCatalog.all_ids()
-	_expect(expected_ids.size() == 587, "BuildCatalog lists 587 placeable ids (got %d)" % expected_ids.size())
+	_expect(expected_ids.size() == 596, "BuildCatalog lists 596 placeable ids (got %d)" % expected_ids.size())
 
 	var button_map: Dictionary = hud._build_kind_buttons
 	_expect(button_map.size() == expected_ids.size(),
@@ -321,15 +321,9 @@ func _check_building_rotation() -> void:
 	_expect(markers != null and markers.get_child_count() == 5, "all five buildings were placed")
 	for child in markers.get_children():
 		var b := child as BuildingMarker
-		if b.building_id in ["mansion", "house_small_a", "bank"]:
-			_expect(is_equal_approx(b.rotation, 0.0),
-				"'%s' ignores build_rotation and faces front (got %.2f rad)" % [b.building_id, b.rotation])
-		elif b.building_id == "market_produce":
-			_expect(is_equal_approx(b.rotation, PI / 2.0),
-				"'market_produce' (no directional art yet) snapped its ONE sprite to the nearest cardinal direction (got %.2f rad, expected PI/2)" % b.rotation)
-		elif b.building_id == "blacksmith":
-			_expect(is_equal_approx(b.rotation, 0.0) and b.facing_steps == 2,
-				"'blacksmith' (has directional art) got NO Transform rotation and swapped to facing_steps=2 instead (rotation=%.2f, facing_steps=%d)" % [b.rotation, b.facing_steps])
+		if b.building_id in ["mansion", "house_small_a", "bank", "blacksmith", "market_produce"]:
+			_expect(is_equal_approx(b.rotation, 0.0) and b.facing_steps == 0,
+				"'%s' ignores build_rotation and faces front (got %.2f rad, facing_steps=%d)" % [b.building_id, b.rotation, b.facing_steps])
 
 	zone.free()
 
@@ -695,8 +689,10 @@ func _check_building_placement() -> void:
 			"house_grand_gothic", "house_grand_cozy",
 			"house_palace_common", "house_palace_noble", "house_palace_mage",
 			"house_palace_gothic", "house_palace_cozy",
-			"mansion", "blacksmith", "bank", "general_goods", "inn", "temple",
-			"market_produce", "market_textiles", "market_spices", "dock"]:
+			"mansion", "blacksmith", "alchemist_shop", "bank", "general_goods", "inn", "temple",
+			"market_produce", "market_textiles", "market_spices", "dock",
+			"city_wall_h", "city_wall_h_b", "city_wall_n", "city_wall_v", "city_wall_tower",
+			"city_wall_gate_s", "city_wall_gate_n", "city_wall_gate_side"]:
 		var b := BuildingMarker.new()
 		b.building_id = kind
 		add_child(b)

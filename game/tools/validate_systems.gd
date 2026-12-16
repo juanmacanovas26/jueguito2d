@@ -735,10 +735,12 @@ func _check_skill_aiming() -> void:
 	_expect(not caster.is_casting(), "and nothing has been cast yet")
 	_expect(p.is_aiming_skill(), "the player reports it is aiming")
 
-	# The reticle/warning/ring/cursor art must be real, not a broken preload.
+	# The reticle/warning/ring/cursor art and LoL SDF shaders must be real, not broken preloads.
 	_expect(SkillAimer.AOE_MARKER_TEX.get_size().x > 0, "SkillAimer.AOE_MARKER_TEX resolves a real texture")
 	_expect(SkillAimer.BLOCKED_TEX.get_size().x > 0, "SkillAimer.BLOCKED_TEX resolves a real texture")
 	_expect(SkillAimer.CURSOR_TEX.get_size().x > 0, "SkillAimer.CURSOR_TEX resolves a real texture")
+	_expect(SkillAimer.INDICATOR_SHADER != null, "SkillAimer.INDICATOR_SHADER resolves a real shader")
+	_expect(SkillTelegraph.TELEGRAPH_SHADER != null, "SkillTelegraph.TELEGRAPH_SHADER resolves a real shader")
 	_expect(not aimer.blocked, "a ground AoE (no requires_bow) is never blocked")
 
 	# The preview is clamped to the skill's own range, so it cannot promise a
@@ -770,6 +772,30 @@ func _check_skill_aiming() -> void:
 
 	_expect(SkillDB.targeting_of("whirlwind") == SkillDB.Targeting.SELF,
 		"whirlwind is a self skill")
+	_expect(SkillDB.indicator_of("arcane_bolt") == SkillDB.IndicatorShape.LINE,
+		"arcane_bolt resolves to LINE indicator")
+	_expect(SkillDB.indicator_of("multishot") == SkillDB.IndicatorShape.CONE,
+		"multishot resolves to CONE indicator")
+	_expect(SkillDB.indicator_of("frost_nova") == SkillDB.IndicatorShape.CIRCLE_AOE,
+		"frost_nova resolves to CIRCLE_AOE indicator")
+	_expect(SkillDB.indicator_of("caltrops") == SkillDB.IndicatorShape.CIRCLE_AOE,
+		"caltrops resolves to CIRCLE_AOE indicator")
+	_expect(SkillDB.indicator_of("whirlwind") == SkillDB.IndicatorShape.SELF_AOE,
+		"whirlwind resolves to SELF_AOE indicator")
+	_expect(SkillDB.indicator_of("shoulder_bash") == SkillDB.IndicatorShape.DASH,
+		"shoulder_bash resolves to DASH indicator")
+	_expect(SkillDB.indicator_of("smite") == SkillDB.IndicatorShape.TARGET,
+		"smite resolves to TARGET indicator")
+
+	# Insufficient mana/stamina while aiming also turns the indicator blocked.
+	p.mana = 0.0
+	aimer.arm("frost_nova")
+	await get_tree().physics_frame
+	_expect(aimer.blocked, "aiming frost_nova without mana marks the indicator as blocked")
+	p.mana = p.MAX_MANA
+	await get_tree().physics_frame
+	_expect(not aimer.blocked, "  restoring mana clears blocked while still aiming")
+	aimer.cancel()
 
 	# --- THE INPUT PATH, not the internals -------------------------------
 	# The previous version of this test called _try_cast() directly and passed
