@@ -56,12 +56,17 @@ será empaquetar esos comandos y reejecutarlos en el server.
 
 # Presentación: que se vea estable en cualquier pantalla
 
-El juego se diseña a 1280×720 y se estira a la ventana (`stretch/mode = canvas_items`, `aspect = expand`). Dos reglas evitan que el pixel art tiemble al moverse:
+El juego se diseña a 1280×720 y se estira a la ventana (`stretch/mode = canvas_items`, `aspect = expand`), así que casi nadie lo ve a escala entera: 1366×768 = 1,07×, 1600×900 = 1,25×, 1080p maximizada = 1,40×, 1080p pantalla completa = 1,5×. Tres reglas evitan que el personaje tiemble al caminar en cualquiera de ellas:
 
-- **La cámara sigue en el tick de física** (`process_callback` del `Camera2D` en `player.tscn`), el mismo en el que `move_and_slide()` mueve al jugador. En el tick de dibujo, un monitor de más de 60 Hz suaviza la cámara entre dos movimientos del jugador y el personaje tiembla ~3 px.
-- **Todo lo 2D se ajusta a píxel entero** (`rendering/2d/snap/snap_2d_transforms_to_pixel` y `snap_2d_vertices_to_pixel`). Con una escala de ventana no entera (1366×768 = 1,07×, 1600×900 = 1,25×, 1080p maximizada = 1,40×), el filtro "nearest" dibuja unos píxeles del sprite al doble que otros; sin el ajuste, cuáles cambia cuadro a cuadro y el sprite se deforma.
+- **La cámara es `PixelCamera`** (`scripts/player/pixel_camera.gd`), no el suavizado propio de `Camera2D`. El de Godot deja la cámara atrasada una fracción de píxel; cámara y personaje se redondean por separado y el personaje va y viene 1 px (medido: 30–74 idas y vueltas por recorrido). `PixelCamera` suaviza igual, pero se para a un número **entero de píxeles de pantalla** del jugador (escala de ventana × zoom), más una décima fija para no caer nunca justo en un empate de redondeo (pasaba a 1,25× y 1,5×). Así el personaje cae siempre en la misma fase de subpíxel: queda quieto en pantalla y no se deforma.
+- **Sigue en el tick de física**, el mismo en el que `move_and_slide()` mueve al jugador. En el tick de dibujo, un monitor de más de 60 Hz mueve la cámara entre dos pasos del jugador (≈3 px de temblor a 144 Hz).
+- **Se ajustan a píxel los vértices, no las transformaciones**: `snap_2d_vertices_to_pixel = true` (el pixel art no titila a escalas no enteras) y `snap_2d_transforms_to_pixel = false`. Este último redondea cada nodo en píxeles del mundo *antes* de escalar a la ventana, y con escala no entera vuelve el temblor de 1 px.
 
-`validate_visuals` verifica las dos. Para medir en una pantalla real: `tools/pixel_stability_probe.tscn` con `--resolution ANCHOxALTO` (necesita render, no `--headless`).
+Al teletransportar al jugador (puertas, respawn), llamar `PixelCamera.snap_to_target()`; igual, un salto de más de `teleport_distance` en un tick se corta solo.
+
+`validate_visuals` verifica las tres. Para medir en una pantalla real: `tools/pixel_stability_probe.tscn` con `--resolution ANCHOxALTO` (necesita render, no `--headless`). Camina, frena y vuelve, e informa cuántas formas distintas tomó el sprite y cuántas veces fue y vino. Esperable: 2 formas y 2 idas y vueltas (las del recorrido), "STABLE".
+
+Pendiente aparte: a escala no entera se ven líneas finas entre piezas de pared (`StructureTileset`). Las piezas miden 52 px con 32 px opacos, y el borde opaco cae entre píxeles de pantalla. No pasa a 1280×720 y es independiente del temblor.
 
 ## Plan de migración al netcode (cuando toque)
 

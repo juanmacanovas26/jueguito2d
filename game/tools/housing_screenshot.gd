@@ -29,7 +29,7 @@ func _ready() -> void:
 	var door := zone.find_child("Door", true, false) as BuildingDoor
 	var travel := InteriorTravel.of(zone)
 	player.global_position = door.exit_position() + Vector2(0, 30)
-	(player.get_node("Camera2D") as Camera2D).reset_smoothing()
+	(player.get_node("Camera2D") as PixelCamera).snap_to_target()
 	await _shot("1_outside.png")
 
 	var t := await _walk("move_up", func() -> bool: return travel.is_inside())

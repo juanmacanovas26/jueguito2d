@@ -528,9 +528,15 @@ func _check_camera_follow() -> void:
 	var p = load("res://scenes/player/player.tscn").instantiate()
 	add_child(p)
 	await get_tree().physics_frame
-	var cam: Camera2D = p.get_node("Camera2D")
+	var cam := p.get_node("Camera2D") as PixelCamera
+	_expect(cam != null, "the player camera is a PixelCamera")
+	if cam == null:
+		p.queue_free()
+		return
 	_expect(cam.process_callback == Camera2D.CAMERA2D_PROCESS_PHYSICS,
 		"the player camera updates on the physics tick")
+	_expect(not cam.position_smoothing_enabled,
+		"Camera2D's own smoothing is off (its fractional lag is what made the player jitter)")
 
 	var old_fps := Engine.max_fps
 	Engine.max_fps = 144
@@ -539,6 +545,7 @@ func _check_camera_follow() -> void:
 	var settle_until := Time.get_ticks_msec() + 600
 	while Time.get_ticks_msec() < settle_until:
 		await get_tree().process_frame
+	var lag_px: float = absf(cam.position.x)
 	var xs: Array[float] = []
 	var start_us := Time.get_ticks_usec()
 	var start_x: float = p.global_position.x
@@ -557,22 +564,52 @@ func _check_camera_follow() -> void:
 	var spread := 0.0
 	for x in xs:
 		spread = maxf(spread, absf(x - mean))
-	var fps := float(xs.size()) / secs
 	_expect(speed > 100.0, "the player actually walked while sampling (%.0f px/s)" % speed)
-	if fps < 90.0:
-		_ok("on-screen jitter not measurable here: only %.0f fps, not above the 60 Hz physics tick" % fps)
-	else:
-		_expect(spread < 0.05,
-			"the walking player holds still on screen at %.0f fps (max drift %.2f px)" % [fps, spread])
+	_expect(lag_px >= 1.0, "the camera still trails the player while walking (%.0f px)" % lag_px)
+	_expect(spread < 0.05,
+		"the walking player holds still on screen at %.0f fps (max drift %.2f px)"
+			% [float(xs.size()) / secs, spread])
+
+	# A door or respawn moves the player across the map in one tick: the
+	# camera cuts there instead of gliding over everything in between.
+	p.global_position += Vector2(5000, 0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var gap_px: float = cam.position.length() * cam.screen_pixels_per_unit()
+	_expect(gap_px < 1.0, "a teleport cuts the camera to the player (gap %.2f screen px)" % gap_px)
 	p.queue_free()
 	await get_tree().process_frame
 
-	# Window scales that are not whole numbers (1366x768, 1600x900, a
-	# maximized 1080p window = 1.4x) deform nearest-filtered pixel art while it
-	# moves unless 2D transforms and vertices snap to whole pixels. Measured
-	# with tools/pixel_stability_probe.tscn: 5-60 sprite shapes per walk
-	# without snapping, 2 with it, at every size tried.
-	_expect(bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel", false)),
-		"2D transforms snap to whole pixels (no shimmer at non-integer window scales)")
+	# The rule that keeps the sprite from jittering, at the window scales
+	# players use (1280x720 = 1.0 ... maximized 1080p = 1.4, 1.5, 1440p = 2):
+	# the camera's gap to the player is a whole number of SCREEN pixels plus
+	# a fixed TIE_BREAK, so the sprite lands on the same sub-pixel phase every
+	# frame and that phase is never a .5 tie the renderer could round either
+	# way. Measured with tools/pixel_stability_probe.tscn: 2 sprite shapes and
+	# no back-and-forth at 1280x720, 1366x768, 1600x900, 1920x1009, 1920x1080,
+	# 2560x1440; 30-74 back-and-forth moves with Camera2D's own smoothing.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var phases_ok := true
+	var worst := ""
+	for scale in [1.0, 1366.0 / 1280.0, 1.25, 1009.0 / 720.0, 1.5, 2.0, 0.8, 3.0]:
+		for i in 50:
+			var target := Vector2(rng.randf_range(-4000, 4000), rng.randf_range(-4000, 4000))
+			var center := target + Vector2(rng.randf_range(-40, 40), rng.randf_range(-40, 40))
+			var on_screen: Vector2 = PixelCamera.offset_for(center, target, scale) * scale
+			var phase := on_screen - on_screen.floor()
+			if not (absf(phase.x - PixelCamera.TIE_BREAK) < 0.001 and absf(phase.y - PixelCamera.TIE_BREAK) < 0.001):
+				phases_ok = false
+				worst = "scale %.3f gap %s" % [scale, on_screen]
+	_expect(phases_ok, "the camera gap is whole screen pixels + %.1f at every window scale %s"
+		% [PixelCamera.TIE_BREAK, worst])
+
+	# Vertex snapping keeps nearest-filtered pixel art from shimmering at
+	# non-integer window scales. Transform snapping must stay OFF: it rounds
+	# each node in world units BEFORE the window scale, so camera and player
+	# round differently and the player jitters by a pixel at 1366x768,
+	# 1600x900, 1920x1080... (probe: 30-60 back-and-forth moves with it on).
 	_expect(bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_vertices_to_pixel", false)),
-		"2D vertices snap to whole pixels")
+		"2D vertices snap to whole pixels (no shimmer at non-integer window scales)")
+	_expect(not bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel", true)),
+		"2D transforms do NOT snap (it would reintroduce the jitter at non-integer scales)")

@@ -10,6 +10,7 @@
 [ext_resource type="Resource" uid="uid://cvs0lpcmale" path="res://resources/visuals/lpc_male_set.tres" id="8_visualset"]
 [ext_resource type="Script" uid="uid://b406mvkf4x4po" path="res://scripts/combat/skill_caster.gd" id="10_skills"]
 [ext_resource type="Script" uid="uid://d2d6quslad850" path="res://scripts/combat/skill_aimer.gd" id="11_aimer"]
+[ext_resource type="Script" path="res://scripts/player/pixel_camera.gd" id="12_camera"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_body"]
 size = Vector2(18, 26)
@@ -100,5 +101,4 @@ script = ExtResource("11_aimer")
 
 [node name="Camera2D" type="Camera2D" parent="." unique_id=1304151710]
 process_callback = 0
-position_smoothing_enabled = true
-position_smoothing_speed = 10.0
+script = ExtResource("12_camera")

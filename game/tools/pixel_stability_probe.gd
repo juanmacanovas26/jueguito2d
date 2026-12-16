@@ -8,15 +8,24 @@ extends Node2D
 ##
 ## It walks the player right, diagonally, stops and walks left (3.4 s), with
 ## the walk animation frozen on one frame, and crops the drawn sprite every
-## frame. Pure translation keeps the same crop; a different crop means the
-## sprite deformed on screen, which reads as trembling/vibrating. Expect 1-2
-## shapes. Without rendering/2d/snap (project.godot) a non-integer window
-## scale (1366x768, 1600x900, a maximized 1080p window...) gave 5-60.
+## frame. It reports two things that both read as "the character trembles":
+##   - sprite shapes: a different crop means the sprite deformed on screen.
+##   - back-and-forth moves: the sprite's screen position turning back on
+##     itself. A following camera only ever moves it one way; the route's own
+##     right->left turn accounts for 2.
+## Expect "2 sprite shapes, 2 back-and-forth moves -> STABLE" at every size.
+## Before PixelCamera: 30-74 back-and-forth moves; with transform snapping
+## off and Camera2D smoothing, 5-60 shapes. The logical (pre-stretch) x is
+## printed next to the screen x to tell logic jitter from rendering jitter.
 
 const ROUTE_MS := 3400
 
 var _player: Node
 var _shapes := {}
+## Sprite's top-left on screen per frame, to catch whole-sprite back-and-forth.
+var _xs: Array[int] = []
+var _ys: Array[int] = []
+var _lx: Array[float] = []
 var _frames := 0
 var _t0 := 0
 
@@ -58,9 +67,12 @@ func _process(_delta: float) -> void:
 	else:
 		_hold([])
 		var scale := get_viewport().get_final_transform().x.x
-		print("window %s, scale %.3f, %d frames (%.0f fps): %d distinct sprite shapes -> %s" % [
-			get_window().size, scale, _frames, _frames / (t / 1000.0), _shapes.size(),
-			"STABLE" if _shapes.size() <= 2 else "TREMBLES"])
+		var back_forth := _reversals(_xs) + _reversals(_ys)
+		print("window %s, scale %.3f, %d frames (%.0f fps): %d sprite shapes, %d back-and-forth moves -> %s" % [
+			get_window().size, scale, _frames, _frames / (t / 1000.0), _shapes.size(), back_forth,
+			"STABLE" if _shapes.size() <= 2 and back_forth <= 6 else "TREMBLES"])
+		print("screen x per frame: ", _xs)
+		print("logical x per frame: ", _lx)
 		get_tree().quit()
 		return
 	_sample()
@@ -92,4 +104,21 @@ func _sample() -> void:
 	if hi.x < 0:
 		return
 	_shapes[hash(crop.get_region(Rect2i(lo, hi - lo + Vector2i.ONE)).get_data())] = true
+	_xs.append(r.position.x + lo.x)
+	_lx.append(snappedf(_player.get_global_transform_with_canvas().origin.x, 0.001))
+	_ys.append(r.position.y + lo.y)
 	_frames += 1
+
+
+## How many times the sprite's screen position turns back on itself: a
+## steady walk with a following camera only ever moves one way (or holds).
+static func _reversals(v: Array[int]) -> int:
+	var n := 0
+	var last := 0
+	for i in range(1, v.size()):
+		var d := signi(v[i] - v[i - 1])
+		if d != 0:
+			if last != 0 and d != last:
+				n += 1
+			last = d
+	return n
