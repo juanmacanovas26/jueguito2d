@@ -157,9 +157,31 @@ XP genérica; el poder es 100% la suma de skills (`game/scripts/player/skills.gd
 Matar/craftear/recolectar suben la skill correspondiente (Espadas Pesadas,
 Hechicería, Puntería, Tala, Minería, Herrería), con rendimientos decrecientes
 cerca del cap individual (100) y un cap total compartido (700, por calibrar)
-que fuerza a especializar. Toda ganancia también suma una fracción a
-Vitalidad, de la que deriva el HP máximo. Todavía sin: rendimientos
-decrecientes contextuales (grindear en un dummy sube igual).
+que fuerza a especializar. Todavía sin: rendimientos decrecientes
+contextuales (grindear en un dummy sube igual).
+
+**Implementado (prototipo) — nivel de personaje:** el único número
+"tradicional", y lo único que da es vida máxima. Sube con cualquier
+actividad (combate, recolección, artesanía y las profesiones que vengan),
+así un artesano sobrevive una salida a recolectar sin tener que grindear
+combate. El poder sigue saliendo de las skills: la vida sola no gana peleas.
+Datos en `game/scripts/data/level_db.gd`, suite `validate_level`.
+- **Tope 50** para empezar (se sube con contenido, nunca se baja). Vida de
+  100 en nivel 1 a 296 en nivel 50 (+4 por nivel): moderada a propósito.
+- **Curva rápida al principio, lenta al final**, como tabla de filas. Con
+  ~50 XP por minuto de juego activo (estimado): nivel 5 en ~11 min, 10 en
+  ~1,5 h, 20 en ~13 h, 50 en ~190 h, menos el bonus diario.
+- **Cada actividad paga parecido por minuto**: combate 1 XP por uso
+  (matar un mob = 18), recolección 0,4 por golpe, artesanía 4 por craft.
+- **Auto-farm (AFK) da un 25 %** de la XP: nunca es la forma más barata de subir.
+- **Bonus por variedad:** las primeras 300 XP de cada actividad por día
+  cuentan doble. Hacer cosas distintas es lo que más rinde.
+- **Subir de nivel se celebra:** cartel, y vida, maná y energía al máximo.
+  Hitos cosméticos cada 10 niveles (títulos), pendiente; nunca poder.
+- **Reemplaza a Vitalidad**, que hacía lo mismo desde adentro del cap de
+  700 y se comía hasta 100 puntos sin que el jugador lo eligiera. Las
+  partidas viejas convierten su Vitalidad en el nivel que conserva al menos
+  la vida que daba.
 
 **Implementado (prototipo) — red abierta de skills:** las abilities
 casteables ya no están fijas por kit: `Player.known_abilities`

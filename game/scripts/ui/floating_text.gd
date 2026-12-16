@@ -30,7 +30,10 @@ func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var tween := create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(self, "position:y", position.y - 34.0, 0.7) \
+	# Relative: spawn() places the text AFTER add_child() (so after this
+	# _ready), and an absolute target would send it flying to y = -34 of
+	# the world instead of rising 34 px from where it appeared.
+	tween.tween_property(self, "position:y", -34.0, 0.7).as_relative() \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(self, "modulate:a", 0.0, 0.65) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)

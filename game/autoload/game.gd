@@ -14,7 +14,10 @@ signal player_stats_changed(
 	primary_skill_name: String,
 	primary_skill_points: float,
 	total_skill_points: float,
-	gold: int
+	gold: int,
+	level: int,
+	## XP into the current level (x) and XP it needs (y; 0 at the cap).
+	level_progress: Vector2
 )
 signal inventory_changed(inv: Inventory)
 signal toast_msg(text: String)

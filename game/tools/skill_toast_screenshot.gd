@@ -39,7 +39,7 @@ func _ready() -> void:
 	print("\n-- right after a kill (ARCHER/WARRIOR default kit) --")
 	print("kit's combat skill: %s" % player.combat_skill_id())
 	print("combat skill points: %.2f" % player.progression.get_points(player.combat_skill_id()))
-	print("vitality points: %.2f" % player.progression.get_points("vitality"))
+	print("level: %d (xp %.1f)" % [player.progression.level, player.progression.xp])
 	print("toast text (what the player actually sees): '%s'" % hud.toast_label.text)
 	print("level_text: '%s'" % hud.level_text.text)
 

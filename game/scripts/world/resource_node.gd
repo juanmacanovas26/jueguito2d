@@ -192,7 +192,8 @@ func gather(manual: bool, source: Node = null) -> void:
 	if source:
 		var sk: Skills = source.get_node_or_null("Skills") as Skills
 		if sk:
-			sk.gain(_gather_skill_id(), float(amount) * IMMORTAL_GATHER_SKILL_GAIN)
+			# Auto-farm (not manual) gives a fraction of the level XP.
+			sk.gain(_gather_skill_id(), float(amount) * IMMORTAL_GATHER_SKILL_GAIN, not manual)
 
 	var item_color: Color = ItemDB.get_item(drop_id).get("color", Color.WHITE)
 	FloatingText.spawn("+%d %s" % [amount, ItemDB.display_name(drop_id)], item_color, global_position + Vector2(0, -visual_radius - 6), 13)

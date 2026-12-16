@@ -17,12 +17,11 @@ const FRICTION := 1600.0
 const MAX_STAMINA := 100.0
 const MAX_MANA := 100.0
 
-## Derived-stat formulas (Skills replaces character level, see docs/GDD.md).
-## Numbers are a first pass matching the feel of the old level curve at
-## roughly skill 25-30 out of the 100 cap; calibrate later like the rest of
-## combat's tuning (docs/COMBATE.md).
-const BASE_HP := 100.0
-const HP_PER_VITALITY := 1.5
+## Derived-stat formulas: damage from Skills, max HP from the character
+## level (LevelDB.hp_for), see docs/GDD.md. Damage numbers are a first pass
+## matching the feel of the old level curve at roughly skill 25-30 out of the
+## 100 cap; calibrate later like the rest of combat's tuning (docs/COMBATE.md).
+const BASE_HP := LevelDB.HP_BASE
 const BASE_MELEE_DAMAGE := 10.0
 const MELEE_DAMAGE_PER_POINT := 0.4
 const BASE_SPELL_DAMAGE := 9.0
@@ -250,6 +249,8 @@ func _ready() -> void:
 	health.health_changed.connect(_on_health_changed)
 	if progression:
 		progression.skill_changed.connect(_on_skill_changed)
+		progression.xp_changed.connect(_on_xp_changed)
+		progression.level_changed.connect(_on_level_changed)
 	# Fresh-spawn default; apply_save_data() overwrites this if a save is
 	# being loaded right after.
 	known_abilities.assign(SkillDB.loadout_for(_kit_name().to_lower()))
@@ -1402,21 +1403,37 @@ func _on_health_changed(_current: float, _maximum: float) -> void:
 func _on_skill_changed(skill_id: String, points: float, delta: float) -> void:
 	_apply_derived_stats()
 	_emit_stats()
-	# Vitality's own toast is skipped: it fires as an automatic side effect of
-	# every OTHER gain (see Skills.VITALITY_SHARE), synchronously right after
-	# the skill the player actually trained — with a single toast label and
-	# no queue (hud.gd's _on_toast), it would silently clobber the message
-	# that actually tells the player what they just did.
-	if delta > 0.0 and skill_id != Skills.VITALITY_ID and Game.has_method("toast"):
+	if delta > 0.0 and Game.has_method("toast"):
 		Game.toast("+%.1f %s (%.0f/%.0f)" % [delta, Skills.label_for(skill_id), points, Skills.SKILL_CAP])
 	if delta > 0.0 and DISCOVERY_SKILLS.has(skill_id):
 		_check_discovery_threshold(points - delta, points)
 
 
-## Max HP derives from Vitality instead of a character level — there is no
-## character level, power is entirely the sum of Skills (docs/GDD.md).
+func _on_xp_changed(_xp: float, _level: int) -> void:
+	_emit_stats()
+
+
+## Leveling up is celebrated and refills HP, mana and stamina: it feels good
+## and gives no lasting power beyond the level's own HP (docs/GDD.md).
+func _on_level_changed(new_level: int, old_level: int) -> void:
+	_apply_derived_stats()
+	if new_level <= old_level:
+		return
+	health.hp = health.max_hp
+	mana = MAX_MANA
+	stamina = MAX_STAMINA
+	health.health_changed.emit(health.hp, health.max_hp)
+	if Game.has_method("toast"):
+		Game.toast("¡Subiste a nivel %d! Vida máxima %.0f" % [new_level, health.max_hp])
+	if is_inside_tree():
+		FloatingText.spawn("¡Nivel %d!" % new_level, Color(1.0, 0.85, 0.3), global_position + Vector2(0, -56), 20)
+	_emit_stats()
+
+
+## Max HP comes from the character level only (LevelDB); everything else a
+## character can do comes from Skills (docs/GDD.md).
 func _apply_derived_stats() -> void:
-	var new_max := BASE_HP + _skill_points(Skills.VITALITY_ID) * HP_PER_VITALITY
+	var new_max := LevelDB.hp_for(progression.level if progression else 1)
 	var old_max := health.max_hp
 	health.max_hp = new_max
 	if new_max > old_max:
@@ -1805,7 +1822,9 @@ func _emit_stats() -> void:
 		Skills.label_for(primary_id),
 		_skill_points(primary_id),
 		progression.total_points() if progression else 0.0,
-		gold_v
+		gold_v,
+		progression.level if progression else 1,
+		progression.level_progress() if progression else Vector2.ZERO
 	)
 
 
@@ -1998,6 +2017,7 @@ func get_save_data() -> Dictionary:
 		"kit": int(kit),
 		"known_abilities": known_abilities.duplicate(),
 		"skills": progression.get_snapshot() if progression else {},
+		"level": progression.get_level_snapshot() if progression else {},
 		"hp": health.hp,
 		"mana": mana,
 		"stamina": stamina,
@@ -2020,6 +2040,8 @@ func apply_save_data(data: Dictionary) -> void:
 		inventory.gold = int(data.get("gold", 0))
 	if progression:
 		progression.load_snapshot(data.get("skills", {}))
+		var level_data: Variant = data.get("level", {})
+		progression.load_level_snapshot(level_data if level_data is Dictionary else {})
 	_apply_derived_stats()
 	health.hp = clampf(float(data.get("hp", health.max_hp)), 1.0, health.max_hp)
 	mana = clampf(float(data.get("mana", MAX_MANA)), 0.0, MAX_MANA)

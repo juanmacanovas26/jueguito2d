@@ -580,7 +580,9 @@ func _on_stats(
 	primary_skill_name: String,
 	primary_skill_points: float,
 	total_skill_points: float,
-	gold: int
+	gold: int,
+	level: int = 1,
+	level_progress: Vector2 = Vector2.ZERO
 ) -> void:
 	hp_bar.max_value = max_hp
 	hp_bar.value = hp
@@ -589,17 +591,17 @@ func _on_stats(
 	if mana_bar:
 		mana_bar.max_value = max_mana
 		mana_bar.value = mana
-	# xp_bar/level_text are the old level/XP display, repurposed: the bar now
-	# tracks the kit's primary combat skill (0..SKILL_CAP) instead of a level
-	# curve — there is no character level any more (docs/GDD.md). A proper
-	# multi-skill panel is a Fase B/C UI task, not this pass's scope.
+	# The XP bar is the character level's progress (LevelDB); full at the cap.
 	if xp_bar:
-		xp_bar.max_value = Skills.SKILL_CAP
-		xp_bar.value = primary_skill_points
+		var at_cap := level_progress.y <= 0.0
+		xp_bar.max_value = 1.0 if at_cap else level_progress.y
+		xp_bar.value = 1.0 if at_cap else level_progress.x
 	hp_text.text = "HP %.0f/%.0f   ST %.0f/%.0f   MP %.0f/%.0f" % [hp, max_hp, stamina, max_stamina, mana, max_mana]
 	if level_text:
-		level_text.text = "%s %.1f/%.0f   Total %.0f/%.0f   Gold %d" % [
-			primary_skill_name, primary_skill_points, Skills.SKILL_CAP,
+		var lvl := "Nivel %d (máx.)" % level if level_progress.y <= 0.0 \
+			else "Nivel %d  %.0f/%.0f XP" % [level, level_progress.x, level_progress.y]
+		level_text.text = "%s   %s %.1f/%.0f   Total %.0f/%.0f   Gold %d" % [
+			lvl, primary_skill_name, primary_skill_points, Skills.SKILL_CAP,
 			total_skill_points, Skills.TOTAL_CAP, gold
 		]
 	if style_text:
