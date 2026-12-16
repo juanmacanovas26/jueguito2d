@@ -136,8 +136,9 @@ La afinidad de una pieza es el peso de su mejor etiqueta dividido por el de la e
 - Slots: 1 activo + 2 pasivos.
 - UI narrada de la oferta.
 
+**Decidido:** lo conocido no se olvida. Una habilidad aprendida queda para siempre, así que un modificador de habilidad nunca se queda sin su habilidad.
+
 **Preguntas abiertas:**
-- ¿Qué pasa con un modificador de habilidad si el personaje olvida esa habilidad? Hoy no se pueden olvidar, pero el cap de 700 empuja a cambiar de build.
 - ¿Las skills de recolección y artesanía deberían alimentar algún perfil propio (para hazañas fuera del combate)?
 
 > Nota: la primera versión de estos archivos se perdió antes de commitearse y se reconstruyó el 16/12/2026 a partir del diseño. Las piezas y los números de esta tabla son los de la reconstrucción.
