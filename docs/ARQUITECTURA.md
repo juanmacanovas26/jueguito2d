@@ -68,6 +68,8 @@ Al teletransportar al jugador (puertas, respawn), llamar `PixelCamera.snap_to_ta
 
 `validate_visuals` verifica todo esto. Para medir en una pantalla real: `tools/pixel_stability_probe.tscn` con `--resolution ANCHOxALTO` (necesita render, no `--headless`). Camina, frena y vuelve, e informa cuántas formas distintas tomó el sprite y cuántas veces fue y vino. También mide si el suelo se desplaza en todos los cuadros mientras el personaje camina ("world judder"). Esperable: 2 formas, 2 idas y vueltas (las del recorrido), 0 cuadros quietos, "STABLE".
 
+Pendiente aparte: a escala no entera se ven líneas finas entre piezas de pared (`StructureTileset`). Las piezas miden 52 px con 32 px opacos, y el borde opaco cae entre píxeles de pantalla. No pasa a 1280×720 y es independiente del temblor.
+
 ## Plan de migración al netcode (cuando toque)
 
 1. **Snapshots de estado**: serializar `Health`/`Inventory`/`Skills`/posición → un `StateSync` por entidad.

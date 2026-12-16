@@ -546,6 +546,7 @@ func _check_camera_follow() -> void:
 	var old_fps := Engine.max_fps
 	Engine.max_fps = 144
 	Input.action_press("move_right")
+	# Let smoothing reach its steady lag before measuring.
 	var settle_until := Time.get_ticks_msec() + 600
 	while Time.get_ticks_msec() < settle_until:
 		await get_tree().process_frame
@@ -580,6 +581,8 @@ func _check_camera_follow() -> void:
 	else:
 		_expect(still <= 2, "the drawn player moves every frame at %.0f fps (%d still frames)" % [fps, still])
 
+	# A door or respawn moves the player across the map in one tick: the
+	# camera cuts there instead of gliding over everything in between.
 	p.global_position += Vector2(5000, 0)
 	p.reset_physics_interpolation()
 	await get_tree().physics_frame
@@ -589,6 +592,14 @@ func _check_camera_follow() -> void:
 	p.queue_free()
 	await get_tree().process_frame
 
+	# The rule that keeps the sprite from jittering, at the window scales
+	# players use (1280x720 = 1.0 ... maximized 1080p = 1.4, 1.5, 1440p = 2):
+	# the camera's gap to the player is a whole number of SCREEN pixels plus
+	# a fixed TIE_BREAK, so the sprite lands on the same sub-pixel phase every
+	# frame and that phase is never a .5 tie the renderer could round either
+	# way. Measured with tools/pixel_stability_probe.tscn: 2 sprite shapes and
+	# no back-and-forth at 1280x720, 1366x768, 1600x900, 1920x1009, 1920x1080,
+	# 2560x1440; 30-74 back-and-forth moves with Camera2D's own smoothing.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var phases_ok := true
@@ -605,6 +616,11 @@ func _check_camera_follow() -> void:
 	_expect(phases_ok, "the camera gap is whole screen pixels + %.1f at every window scale %s"
 		% [PixelCamera.TIE_BREAK, worst])
 
+	# Vertex snapping keeps nearest-filtered pixel art from shimmering at
+	# non-integer window scales. Transform snapping must stay OFF: it rounds
+	# each node in world units BEFORE the window scale, so camera and player
+	# round differently and the player jitters by a pixel at 1366x768,
+	# 1600x900, 1920x1080... (probe: 30-60 back-and-forth moves with it on).
 	_expect(bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_vertices_to_pixel", false)),
 		"2D vertices snap to whole pixels (no shimmer at non-integer window scales)")
 	_expect(not bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel", true)),

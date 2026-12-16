@@ -40,7 +40,8 @@ $suites = @(
     @{ Name = "paint";     Scene = "res://tools/validate_paint_layer.tscn";  Frames = 600 },
     @{ Name = "fence";     Scene = "res://tools/validate_fence.tscn";       Frames = 600 },
     @{ Name = "housing";   Scene = "res://tools/validate_housing.tscn";     Frames = 1500 },
-    @{ Name = "feats";     Scene = "res://tools/validate_feat_rewards.tscn"; Frames = 600 }
+    @{ Name = "feats";     Scene = "res://tools/validate_feat_rewards.tscn"; Frames = 600 },
+    @{ Name = "level";     Scene = "res://tools/validate_level.tscn";       Frames = 600 }
 )
 
 Write-Host ""

@@ -1943,7 +1943,7 @@ func _on_craft_all_pressed() -> void:
 # SPELLBOOK & DISCIPLINES WINDOW (K) — ZEIGARNIK PROGRESS + WOW BAR ASSIGNMENT
 # ==============================================================================
 
-const COMBAT_DISCIPLINES: Array[String] = ["heavy_swords", "spellcraft", "archery", "vitality"]
+const COMBAT_DISCIPLINES: Array[String] = ["heavy_swords", "spellcraft", "archery"]
 const TRADE_DISCIPLINES: Array[String] = ["woodcutting", "mining", "blacksmithing"]
 const DISCOVERY_DISCIPLINES: Array[String] = ["heavy_swords", "spellcraft", "archery"]
 const DISCOVERY_MILESTONES: Array[float] = [25.0, 50.0, 75.0]
@@ -2082,8 +2082,6 @@ func _add_discipline_section(title: String, ids: Array[String], prog: Skills) ->
 		bar.value = pts
 		bar.show_percentage = false
 		var bar_col: Color = Color(0.84, 0.56, 0.20, 0.96) if has_disc else Color(0.24, 0.66, 0.44, 0.96)
-		if skill_id == "vitality":
-			bar_col = Color(0.76, 0.22, 0.24, 0.96)
 		UiTheme.style_bar(bar, bar_col, 2)
 		vb.add_child(bar)
 
@@ -2240,7 +2238,9 @@ func _on_stats(
 	primary_skill_name: String,
 	primary_skill_points: float,
 	total_skill_points: float,
-	gold: int
+	gold: int,
+	level: int = 1,
+	level_progress: Vector2 = Vector2.ZERO
 ) -> void:
 	hp_bar.max_value = maxf(1.0, max_hp)
 	hp_bar.value = hp
@@ -2250,9 +2250,14 @@ func _on_stats(
 	if mana_bar:
 		mana_bar.max_value = maxf(1.0, max_mana)
 		mana_bar.value = mana
+	# The XP bar is the character level's progress (LevelDB); full at the cap.
+	var at_cap := level_progress.y <= 0.0
 	if xp_bar:
-		xp_bar.max_value = Skills.SKILL_CAP
-		xp_bar.value = primary_skill_points
+		xp_bar.max_value = 1.0 if at_cap else level_progress.y
+		xp_bar.value = 1.0 if at_cap else level_progress.x
+		xp_bar.tooltip_text = "%s %.1f / %.0f   •   Total %.0f / %.0f" % [
+			primary_skill_name, primary_skill_points, Skills.SKILL_CAP,
+			total_skill_points, Skills.TOTAL_CAP]
 
 	if hp_text:
 		hp_text.text = "%.0f / %.0f" % [hp, max_hp]
@@ -2264,10 +2269,10 @@ func _on_stats(
 		gold_label.text = str(gold)
 
 	if level_text:
-		level_text.text = "%s  %.1f / %.0f   •   Total %.0f / %.0f" % [
-			primary_skill_name, primary_skill_points, Skills.SKILL_CAP,
-			total_skill_points, Skills.TOTAL_CAP
-		]
+		if at_cap:
+			level_text.text = "Nivel %d (máx.)" % level
+		else:
+			level_text.text = "Nivel %d  %.0f/%.0f XP" % [level, level_progress.x, level_progress.y]
 
 	if style_text:
 		var p: Node = _get_player()

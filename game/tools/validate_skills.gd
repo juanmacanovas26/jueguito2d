@@ -1,7 +1,7 @@
 extends Node
 ## Headless coverage for progression-by-use (Skills, game/scripts/player/skills.gd)
 ## replacing the old character level/XP — the engine itself (gain curve, per-
-## skill and total caps, vitality kicker, save round trip) plus the places
+## skill and total caps, character XP feed, save round trip) plus the places
 ## that grant it: player.gd's derived stats, resource_node.gd gathering,
 ## chase_mob.gd kills, and Player.try_craft().
 ##
@@ -27,7 +27,7 @@ func _run() -> void:
 	print("== validate_skills ==")
 	_check_gain_curve()
 	_check_total_cap()
-	_check_vitality_kicker()
+	_check_xp_feed()
 	_check_signal_and_snapshot()
 	await _check_player_derived_stats()
 	await _check_crafting_grants_skill()
@@ -114,23 +114,14 @@ func _check_total_cap() -> void:
 	_expect(is_equal_approx(s.get_points("mining"), 0.0), "...and its points are unchanged")
 
 
-func _check_vitality_kicker() -> void:
-	print("\n[3] Every gain also feeds Vitality")
+func _check_xp_feed() -> void:
+	print("\n[3] Every gain also feeds character XP (the level lives in validate_level)")
 	var s := Skills.new()
-	var granted := s.gain("mining", 20.0)
-	_expect(is_equal_approx(s.get_points(Skills.VITALITY_ID), granted * Skills.VITALITY_SHARE),
-		"gaining mining also grants a VITALITY_SHARE slice of vitality")
-
-	var vit_before := s.get_points(Skills.VITALITY_ID)
-	s.gain(Skills.VITALITY_ID, 10.0)
-	_expect(s.get_points(Skills.VITALITY_ID) > vit_before,
-		"gaining vitality directly still raises it")
-	# If gaining vitality also kicked itself, the delta would be inflated by
-	# (1 + VITALITY_SHARE) instead of exactly the gain() call's own return.
-	var vit_before2 := s.get_points(Skills.VITALITY_ID)
-	var direct_gain := s.gain(Skills.VITALITY_ID, 10.0)
-	_expect(is_equal_approx(s.get_points(Skills.VITALITY_ID), vit_before2 + direct_gain),
-		"gaining vitality does not recursively kick itself")
+	s.day_override = 1
+	s.gain("mining", 20.0)
+	_expect(s.xp > 0.0, "gaining mining also gives character XP")
+	_expect(not s.points.has(Skills.LEGACY_VITALITY_ID), "there is no vitality skill eating the budget anymore")
+	_expect(is_equal_approx(s.total_points(), s.get_points("mining")), "the budget only holds the skill that was trained")
 
 
 func _check_signal_and_snapshot() -> void:
@@ -140,12 +131,7 @@ func _check_signal_and_snapshot() -> void:
 	s.skill_changed.connect(func(id, points, delta): seen.append([id, points, delta]))
 	s.gain("archery", 15.0)
 	_expect(seen.size() >= 1 and seen[0][0] == "archery", "skill_changed fires for the skill that gained")
-	# vitality's own kick emits a second signal for a different id.
-	var saw_vitality := false
-	for e in seen:
-		if e[0] == Skills.VITALITY_ID:
-			saw_vitality = true
-	_expect(saw_vitality, "skill_changed also fires for vitality's automatic slice")
+	_expect(seen.size() == 1, "...and only for it (no automatic second skill)")
 
 	seen.clear()
 	s.points["woodcutting"] = Skills.SKILL_CAP
@@ -170,14 +156,14 @@ func _check_signal_and_snapshot() -> void:
 
 
 func _check_player_derived_stats() -> void:
-	print("\n[5] Player derived stats read Skills, not a level")
+	print("\n[5] Player derived stats: damage from Skills, max HP from the level")
 	var p = await _spawn_player()
 
 	var hp_at_zero: float = p.health.max_hp
-	_expect(is_equal_approx(hp_at_zero, p.BASE_HP), "max HP at 0 vitality is BASE_HP")
+	_expect(is_equal_approx(hp_at_zero, p.BASE_HP), "max HP at level 1 is BASE_HP")
 
-	p.progression.gain(Skills.VITALITY_ID, 40.0)
-	_expect(p.health.max_hp > hp_at_zero, "gaining vitality raised max HP (signal-driven, no manual call needed)")
+	p.progression.gain_xp("combat", float(LevelDB.total_xp_for(5)))
+	_expect(p.health.max_hp > hp_at_zero, "leveling up raised max HP (signal-driven, no manual call needed)")
 
 	var hp_now: float = p.health.max_hp
 	p._apply_derived_stats()
