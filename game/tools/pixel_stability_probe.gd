@@ -13,7 +13,10 @@ extends Node2D
 ##   - back-and-forth moves: the sprite's screen position turning back on
 ##     itself. A following camera only ever moves it one way; the route's own
 ##     right->left turn accounts for 2.
-## Expect "2 sprite shapes, 2 back-and-forth moves -> STABLE" at every size.
+##   - world judder: frames the ground did not scroll while the player kept
+##     walking (the world moving only on physics ticks on a fast monitor).
+## Expect "2 sprite shapes, 2 back-and-forth moves -> STABLE" and 0 judder
+## at every size. Without physics interpolation: 21 of 54 frames at 97 fps.
 ## Before PixelCamera: 30-74 back-and-forth moves; with transform snapping
 ## off and Camera2D smoothing, 5-60 shapes. The logical (pre-stretch) x is
 ## printed next to the screen x to tell logic jitter from rendering jitter.
@@ -26,6 +29,10 @@ var _shapes := {}
 var _xs: Array[int] = []
 var _ys: Array[int] = []
 var _lx: Array[float] = []
+## A fixed red marker on the ground: its screen x per frame shows whether the
+## world scrolls evenly (judder = frames that do not move, then a big jump).
+var _marker: ColorRect
+var _mx: Array[int] = []
 var _frames := 0
 var _t0 := 0
 
@@ -49,6 +56,11 @@ func _ready() -> void:
 		if c is CanvasItem:
 			c.visible = false
 	_player.add_child(frozen)
+	_marker = ColorRect.new()
+	_marker.color = Color(1, 0, 0)
+	_marker.size = Vector2(4, 4)
+	_marker.position = Vector2(0, -260)
+	add_child(_marker)
 	_t0 = Time.get_ticks_msec()
 
 
@@ -68,9 +80,12 @@ func _process(_delta: float) -> void:
 		_hold([])
 		var scale := get_viewport().get_final_transform().x.x
 		var back_forth := _reversals(_xs) + _reversals(_ys)
+		var judder := _still_frames()
 		print("window %s, scale %.3f, %d frames (%.0f fps): %d sprite shapes, %d back-and-forth moves -> %s" % [
 			get_window().size, scale, _frames, _frames / (t / 1000.0), _shapes.size(), back_forth,
-			"STABLE" if _shapes.size() <= 2 and back_forth <= 6 else "TREMBLES"])
+			"STABLE" if _shapes.size() <= 2 and back_forth <= 6 and judder <= 2 else "TREMBLES"])
+		print("world judder: %d of %d steady-walk frames the ground did not move" % [judder, _mx.size() / 3 - _mx.size() / 6 - 1])
+		print("marker x per frame: ", _mx)
 		print("screen x per frame: ", _xs)
 		print("logical x per frame: ", _lx)
 		get_tree().quit()
@@ -105,9 +120,33 @@ func _sample() -> void:
 		return
 	_shapes[hash(crop.get_region(Rect2i(lo, hi - lo + Vector2i.ONE)).get_data())] = true
 	_xs.append(r.position.x + lo.x)
+	_mx.append(_marker_x(img))
 	_lx.append(snappedf(_player.get_global_transform_with_canvas().origin.x, 0.001))
 	_ys.append(r.position.y + lo.y)
 	_frames += 1
+
+
+func _marker_x(img: Image) -> int:
+	var m: Vector2 = get_viewport().get_final_transform() * _marker.get_global_transform_with_canvas().origin
+	var y := clampi(int(m.y) + 1, 0, img.get_height() - 1)
+	for x in range(maxi(0, int(m.x) - 60), mini(img.get_width(), int(m.x) + 60)):
+		var c := img.get_pixel(x, y)
+		if c.r > 0.9 and c.g < 0.1 and c.b < 0.1:
+			return x
+	return -1
+
+
+## During the steady stretch of the first walk: frames where the world did not
+## move at all while the player kept walking. 0 = smooth scrolling; about
+## 1 - 60/fps of the frames = the world only moves on physics ticks (judder).
+func _still_frames() -> int:
+	var n := 0
+	var lo := _mx.size() / 6
+	var hi := _mx.size() / 3
+	for i in range(lo + 1, hi):
+		if _mx[i] >= 0 and _mx[i - 1] >= 0 and _mx[i] == _mx[i - 1]:
+			n += 1
+	return n
 
 
 ## How many times the sprite's screen position turns back on itself: a

@@ -576,6 +576,7 @@ func _make_collision_body(grid_pos: Vector2i) -> StaticBody2D:
 	body.add_child(shape)
 	add_child(body)
 	body.global_position = BuildGrid.cell_to_world(grid_pos)
+	body.reset_physics_interpolation()
 	return body
 
 
@@ -1051,6 +1052,7 @@ func _spawn_player() -> void:
 		return
 	Game.register_player(_player)
 	_player.global_position = player_spawn
+	_player.reset_physics_interpolation()
 	if _player.has_node("Health"):
 		var h: Health = _player.get_node("Health")
 		h.died.connect(_on_player_died)
@@ -1413,6 +1415,7 @@ func _place_marker(kind: String, world_pos: Vector2, single_cell: bool = false) 
 		_rebuild_fences()
 	else:
 		marker.global_position = world_pos
+		marker.reset_physics_interpolation()
 		# Buildings don't get the flat free-45°-steps rotation every other
 		# free-placed prop does — some (houses/mansion/bank) always face
 		# front, others (market/blacksmith/dock) only rotate in the 4

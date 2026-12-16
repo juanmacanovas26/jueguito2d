@@ -448,6 +448,7 @@ func _spawn_one_drop(parent: Node, id: String, amt: int, offset: Vector2) -> voi
 
 func _respawn() -> void:
 	global_position = _home
+	reset_physics_interpolation()
 	health.is_dead = false
 	health.hp = health.max_hp
 	health.poise = health.max_poise

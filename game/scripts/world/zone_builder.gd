@@ -170,6 +170,7 @@ static func _build_mob(marker: MobSpawnMarker, parent: Node) -> Node:
 	# never reads it, and global_position is only reliable once a node is
 	# actually inside the tree with a real parent transform to resolve against.
 	mob.global_position = marker.global_position
+	mob.reset_physics_interpolation()
 	return mob
 
 
@@ -192,4 +193,5 @@ static func _build_resource(marker: ResourceNodeMarker, parent: Node) -> Node:
 		node.hit_cooldown = 0.7
 	parent.add_child(node)
 	node.global_position = marker.global_position
+	node.reset_physics_interpolation()
 	return node

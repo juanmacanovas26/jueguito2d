@@ -142,6 +142,10 @@ skill_4={
 2d_physics/layer_4="player_hitbox"
 2d_physics/layer_5="enemy_hitbox"
 
+[physics]
+
+common/physics_interpolation=true
+
 [rendering]
 
 2d/snap/snap_2d_transforms_to_pixel=false

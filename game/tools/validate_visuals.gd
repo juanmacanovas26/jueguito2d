@@ -533,10 +533,13 @@ func _check_camera_follow() -> void:
 	if cam == null:
 		p.queue_free()
 		return
-	_expect(cam.process_callback == Camera2D.CAMERA2D_PROCESS_PHYSICS,
-		"the player camera updates on the physics tick")
 	_expect(not cam.position_smoothing_enabled,
 		"Camera2D's own smoothing is off (its fractional lag is what made the player jitter)")
+	_expect(bool(ProjectSettings.get_setting("physics/common/physics_interpolation", false)),
+		"physics interpolation is on (the world scrolls evenly on monitors above 60 Hz)")
+	_expect(p.is_physics_interpolated_and_enabled(), "the player is drawn interpolated")
+	_expect(not cam.is_physics_interpolated(),
+		"the camera interpolates its parent itself (engine interpolation would blur the whole-pixel gap)")
 
 	var old_fps := Engine.max_fps
 	Engine.max_fps = 144
@@ -545,37 +548,44 @@ func _check_camera_follow() -> void:
 	var settle_until := Time.get_ticks_msec() + 600
 	while Time.get_ticks_msec() < settle_until:
 		await get_tree().process_frame
-	var lag_px: float = absf(cam.position.x)
-	var xs: Array[float] = []
+	var lag_px: float = absf(cam.gap.x)
+	var gaps: Array[Vector2] = []
+	var drawn: Array[float] = []
 	var start_us := Time.get_ticks_usec()
 	var start_x: float = p.global_position.x
 	while Time.get_ticks_usec() - start_us < 1_000_000:
 		await get_tree().process_frame
-		xs.append(p.get_global_transform_with_canvas().origin.x)
+		gaps.append(cam.gap)
+		drawn.append(cam.drawn_target().x)
 	var secs := float(Time.get_ticks_usec() - start_us) / 1e6
 	var speed: float = (p.global_position.x - start_x) / secs
 	Input.action_release("move_right")
 	Engine.max_fps = old_fps
 
-	var mean := 0.0
-	for x in xs:
-		mean += x
-	mean /= float(maxi(1, xs.size()))
 	var spread := 0.0
-	for x in xs:
-		spread = maxf(spread, absf(x - mean))
+	for g in gaps:
+		spread = maxf(spread, g.distance_to(gaps[0]))
+	var still := 0
+	for i in range(1, drawn.size()):
+		if is_equal_approx(drawn[i], drawn[i - 1]):
+			still += 1
+	var fps := float(drawn.size()) / secs
 	_expect(speed > 100.0, "the player actually walked while sampling (%.0f px/s)" % speed)
 	_expect(lag_px >= 1.0, "the camera still trails the player while walking (%.0f px)" % lag_px)
-	_expect(spread < 0.05,
-		"the walking player holds still on screen at %.0f fps (max drift %.2f px)"
-			% [float(xs.size()) / secs, spread])
+	_expect(spread < 0.001,
+		"the camera keeps the same whole-pixel gap to the player while walking at %.0f fps (spread %.4f)" % [fps, spread])
+	if fps < 90.0:
+		_ok("smooth scrolling not measurable here: only %.0f fps, not above the 60 Hz physics tick" % fps)
+	else:
+		_expect(still <= 2, "the drawn player moves every frame at %.0f fps (%d still frames)" % [fps, still])
 
 	# A door or respawn moves the player across the map in one tick: the
 	# camera cuts there instead of gliding over everything in between.
 	p.global_position += Vector2(5000, 0)
+	p.reset_physics_interpolation()
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	var gap_px: float = cam.position.length() * cam.screen_pixels_per_unit()
+	var gap_px: float = (cam.global_position - p.global_position).length() * cam.screen_pixels_per_unit()
 	_expect(gap_px < 1.0, "a teleport cuts the camera to the player (gap %.2f screen px)" % gap_px)
 	p.queue_free()
 	await get_tree().process_frame

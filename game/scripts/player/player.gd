@@ -146,8 +146,10 @@ const ProjectileScene := preload("res://scenes/combat/projectile.tscn")
 @onready var progression: Skills = $Skills
 @onready var anim_timer: Timer = $AnimTimer
 @onready var gcd_timer: Timer = $GcdTimer
-## PixelCamera: follows on the physics tick at a whole-pixel offset so the
-## character never trembles on screen (see pixel_camera.gd).
+## PixelCamera: follows where the player is drawn (physics interpolation) at
+## a whole-screen-pixel gap so the character never trembles while walking,
+## at any window size or refresh rate (see pixel_camera.gd). After moving the
+## player by hand, call reset_physics_interpolation().
 @onready var camera: PixelCamera = $Camera2D
 @onready var skills: SkillCaster = $SkillCaster
 @onready var aimer: SkillAimer = $SkillAimer
@@ -1190,6 +1192,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE:
 		global_position = get_global_mouse_position()
+		reset_physics_interpolation()
 
 
 func _apply_move(delta: float, speed_mul: float) -> void:
@@ -1966,6 +1969,8 @@ func _update_hero_sprite() -> void:
 
 func respawn(pos: Vector2) -> void:
 	global_position = pos
+	reset_physics_interpolation()
+	camera.snap_to_target()
 	health.is_dead = false
 	health.hp = health.max_hp
 	stamina = MAX_STAMINA
@@ -2043,6 +2048,7 @@ func apply_save_data(data: Dictionary) -> void:
 	var pos: Dictionary = data.get("position", {})
 	if pos.has("x") and pos.has("y"):
 		global_position = Vector2(float(pos.x), float(pos.y))
+		reset_physics_interpolation()
 
 	health.health_changed.emit(health.hp, health.max_hp)
 	_emit_stats()
