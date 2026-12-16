@@ -261,11 +261,11 @@ sacarte las que ya tenías.
 (`Player.DISCOVERY_THRESHOLDS`, ver `_check_discovery_threshold()`) dispara
 `Game.discovery_offered` con 3 abilities aún no conocidas — `hud.gd`'s
 `DiscoveryPanel` las muestra, elegir una llama `learn_ability()`. La oferta
-está ponderada por afinidad con el kit actual (`_discovery_candidates()`,
-`SkillDB.kit_of()`), aunque con sólo 7 abilities repartidas 2+3+2 entre los 3
-kits y sin solapamiento, esa ponderación no cambia nada en la práctica hoy
-(cada kit ya conoce las suyas desde el spawn) — queda lista para cuando haya
-más abilities por kit. Sin tomos/maestros/wildcards/reroll todavía; es la
+está ponderada por afinidad con el perfil de estilo del personaje
+(`_discovery_candidates()`, `style_profile()`, `StyleProfile`): puntos de skill
+de combate más las etiquetas (`"tags"` en `SkillDB`) de las abilities que ya
+conoce. No depende del kit, así que también sirve para abilities que solo se
+descubren. Sin tomos/maestros/wildcards/reroll todavía; es la
 única fuente de descubrimiento por ahora.
 
 **Q/E/F sigue siendo un toggle libre** (comodidad de testing en este estado

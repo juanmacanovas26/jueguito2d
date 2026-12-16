@@ -31,6 +31,12 @@ extends RefCounted
 ##   recovery  locked out, punishable
 ##
 ## COST is spent at cast time, not on hit, so a whiff still costs.
+##
+## TAGS describe how an ability fights, in StyleProfile.TAGS' vocabulary. They
+## feed the character's style profile (what it knows shapes how it is seen),
+## weight the "1 de 3" discovery roll, and decide which feat ability modifiers
+## can attach to it (FeatRewardDB.ABILITY_MODS). Every row must have at least
+## one; DataIntegrity checks the vocabulary.
 
 enum Targeting { SELF, TARGET, GROUND_AOE, SKILLSHOT }
 
@@ -55,6 +61,7 @@ const LOADOUTS := {
 const SKILLS := {
 	# --- warrior -----------------------------------------------------------
 	"shoulder_bash": {
+		"tags": ["melee", "mobility", "control"],
 		"name": "Shoulder Bash",
 		"targeting": "self",
 		"anim": "attack_thrust",
@@ -76,6 +83,7 @@ const SKILLS := {
 		"impact_vfx": "shoulder_impact",
 	},
 	"whirlwind": {
+		"tags": ["melee", "area"],
 		"name": "Whirlwind",
 		"targeting": "self",
 		"anim": "attack_slash",
@@ -91,6 +99,7 @@ const SKILLS := {
 	},
 	# --- mage --------------------------------------------------------------
 	"frost_nova": {
+		"tags": ["magic", "area", "control"],
 		"name": "Frost Nova",
 		"targeting": "ground_aoe",
 		"anim": "attack_cast",
@@ -110,6 +119,7 @@ const SKILLS := {
 		"impact_vfx": "frost_vortex",
 	},
 	"arcane_bolt": {
+		"tags": ["magic", "single", "burst"],
 		"name": "Arcane Bolt",
 		"targeting": "skillshot",
 		"anim": "attack_cast",
@@ -147,6 +157,7 @@ const SKILLS := {
 	},
 	# --- archer ------------------------------------------------------------
 	"caltrops": {
+		"tags": ["ranged", "area", "control"],
 		"name": "Caltrops",
 		"targeting": "ground_aoe",
 		"anim": "attack_shoot",
@@ -163,6 +174,7 @@ const SKILLS := {
 		"impact_vfx": "caltrop_burst",
 	},
 	"multishot": {
+		"tags": ["ranged", "area"],
 		"name": "Multishot",
 		"targeting": "skillshot",
 		"anim": "attack_shoot",
@@ -187,6 +199,7 @@ const SKILLS := {
 	},
 	# --- shared ------------------------------------------------------------
 	"smite": {
+		"tags": ["magic", "single"],
 		"name": "Smite",
 		"targeting": "target",
 		"anim": "attack_cast",
@@ -246,12 +259,8 @@ static func loadout_for(kit_name: String) -> Array:
 	return LOADOUTS.get(kit_name, [])
 
 
-## Which kit's default loadout an ability originally belongs to, "" if none
-## (used to weight discovery rolls toward the player's current build — see
-## Player._discovery_candidates()). An ability could in principle be a
-## default for more than one kit; this returns the first match.
-static func kit_of(skill_id: String) -> String:
-	for kit_name in LOADOUTS:
-		if LOADOUTS[kit_name].has(skill_id):
-			return str(kit_name)
-	return ""
+## The ability's style tags (see TAGS above), [] for an unknown id.
+static func tags_of(skill_id: String) -> Array:
+	if not SKILLS.has(skill_id):
+		return []
+	return (SKILLS[skill_id].get("tags", []) as Array).duplicate()

@@ -1,20 +1,22 @@
 extends Node
-## Headless coverage for feat ("hazaña") rewards: FeatRewardDB (the pieces and
-## the power budget) and FeatRewardGenerator (the deterministic offer).
+## Headless coverage for feat ("hazaña") rewards: StyleProfile (how a
+## character fights), FeatRewardDB (the pieces, ability mods and the power
+## budget) and FeatRewardGenerator (the deterministic offer).
 ## Design: docs/HAZANAS.md.
 ##
 ##   Godot_v4.7.1-stable_win64_console.exe --headless --path game \
 ##       res://tools/validate_feat_rewards.tscn
 ##
 ## Exhaustive where it can be: every one of the trigger x effect x modifier x
-## drawback combinations is re-checked against the budget and the forbidden
+## drawback combinations, and every ability x ability mod x modifier x
+## drawback one, is re-checked against the budget and the forbidden
 ## pairs by an independent re-implementation, not by asking FeatRewardDB.
 ## Statistical where it has to be: uniqueness, profile bias and wildcard rate
 ## are measured over many seeds, which is cheap because generation is pure.
 ##
 ## Exits 0 when everything passes, 1 otherwise.
 
-const MIN_CHECKS := 50
+const MIN_CHECKS := 90
 
 ## Calibration targets (measured, with margin — see docs/HAZANAS.md).
 const UNIQUE_PLAYERS := 500
@@ -23,6 +25,8 @@ const MIN_COMPLETIONS_PER_EFFECT := 40
 const BIAS_SAMPLES := 1500
 const WILDCARD_RATE_MIN := 0.16
 const WILDCARD_RATE_MAX := 0.24
+const MIN_MODS_PER_ABILITY := 3
+const MIN_COMPLETIONS_PER_MOD := 15
 
 var _failures: Array = []
 var _bad_number := RegEx.create_from_string("(?i)\\b(nan|inf)\\b")
@@ -35,6 +39,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	print("== validate_feat_rewards ==")
+	_check_style_profile()
 	_check_table_shape()
 	_check_incompatible_pairs()
 	_check_exhaustive_budget()
@@ -47,6 +52,10 @@ func _run() -> void:
 	_check_feat_tags_pull()
 	_check_wildcards()
 	_check_texts_and_gender()
+	_check_ability_mod_table()
+	_check_ability_mod_exhaustive()
+	_check_ability_mod_offers()
+	_check_ability_mod_texts()
 
 	_check_ran_enough()
 	print("\n-- %d checks, %d failures --" % [_checks, _failures.size()])
@@ -92,6 +101,53 @@ func _magic_profile() -> Dictionary:
 
 func _ranged_profile() -> Dictionary:
 	return {"ranged": 0.6, "single": 0.25, "mobility": 0.15}
+
+
+# --- [0] style profile -----------------------------------------------------------
+
+func _check_style_profile() -> void:
+	print("\n[0] style profile")
+	_expect(FeatRewardDB.TAGS == StyleProfile.TAGS, "feat pieces and the style profile share one vocabulary")
+	var empty := StyleProfile.build({}, [])
+	var zero := true
+	for t in StyleProfile.TAGS:
+		zero = zero and float(empty[t]) == 0.0
+	_expect(zero and StyleProfile.top_tag(empty) == "", "no points and no abilities: an all-zero profile")
+
+	for pair in [["warrior", "melee"], ["mage", "magic"], ["archer", "ranged"]]:
+		var prof := StyleProfile.build({}, SkillDB.loadout_for(pair[0]))
+		_expect(StyleProfile.top_tag(prof) == pair[1],
+			"a fresh %s (default loadout only) leans %s (top '%s')" % [pair[0], pair[1], StyleProfile.top_tag(prof)])
+		var total := 0.0
+		for t in StyleProfile.TAGS:
+			total += float(prof[t])
+		_expect(absf(total - 1.0) < 1e-6, "  and the profile sums to 1 (%.4f)" % total)
+
+	var sword := StyleProfile.build({"heavy_swords": 60.0}, ["frost_nova", "arcane_bolt", "smite"])
+	_expect(StyleProfile.top_tag(sword) == "melee",
+		"60 sword points outweigh a full mage loadout (top '%s')" % StyleProfile.top_tag(sword))
+	var mixed := StyleProfile.build({"heavy_swords": 30.0, "spellcraft": 30.0}, [])
+	_expect(is_equal_approx(float(mixed["melee"]), 0.5) and is_equal_approx(float(mixed["magic"]), 0.5),
+		"equal sword and spell points split the profile evenly")
+	var ignored := StyleProfile.build({"mining": 90.0, "vitality": 50.0, "heavy_swords": 10.0}, ["no_such_ability"])
+	_expect(is_equal_approx(float(ignored["melee"]), 1.0),
+		"gathering skills, vitality and unknown abilities say nothing about style")
+	var capped := StyleProfile.build({"heavy_swords": 500.0, "archery": 100.0}, [])
+	_expect(is_equal_approx(float(capped["melee"]), 0.5), "points are clamped to the skill cap")
+
+	var a := StyleProfile.build({}, ["shoulder_bash"])
+	_expect(is_equal_approx(StyleProfile.affinity(["melee"], a), 1.0)
+		and StyleProfile.affinity(["magic"], a) == 0.0
+		and StyleProfile.affinity(["melee", "magic"], a) == StyleProfile.affinity(["melee"], a),
+		"affinity: 1 on the top tag, 0 off-profile, extra tags add nothing")
+
+	var untagged := []
+	for id in SkillDB.SKILLS:
+		if SkillDB.tags_of(id).is_empty():
+			untagged.append(id)
+	_expect(untagged.is_empty(), "every SkillDB ability has style tags %s" % [untagged])
+	_expect(DataIntegrity._check_skill_tags().is_empty(),
+		"DataIntegrity finds no tag problems in SkillDB %s" % [DataIntegrity._check_skill_tags()])
 
 
 # --- [1] table ------------------------------------------------------------------
@@ -144,6 +200,23 @@ func _check_table_shape() -> void:
 						problems.append("%s: magnitude must be > 0" % where)
 					if not str(p.get("text", "")).contains("{mag}"):
 						problems.append("%s: text has no {mag}" % where)
+				"ability_mod":
+					if not ["m", "f"].has(str(p.get("gender", ""))):
+						problems.append("%s: gender must be m or f" % where)
+					if str(p.get("noun", "")) == "":
+						problems.append("%s: no noun" % where)
+					if float(p.get("magnitude", 0.0)) <= 0.0:
+						problems.append("%s: magnitude must be > 0" % where)
+					if float(p.get("icd", 0.0)) <= 0.0:
+						problems.append("%s: icd must be > 0" % where)
+					if not str(p.get("text", "")).contains("{mag}"):
+						problems.append("%s: text has no {mag}" % where)
+					for t in p.get("requires", []):
+						if not FeatRewardDB.TAGS.has(t):
+							problems.append("%s: requires unknown tag '%s'" % [where, t])
+					var pinned := str(p.get("ability", ""))
+					if pinned != "" and not SkillDB.has_skill(pinned):
+						problems.append("%s: pinned to unknown ability '%s'" % [where, pinned])
 				"modifier":
 					var adj: Dictionary = p.get("adj", {})
 					if str(adj.get("m", "")) == "" or str(adj.get("f", "")) == "":
@@ -252,7 +325,7 @@ func _check_every_piece_usable() -> void:
 		for id in c:
 			used[id] = int(used.get(id, 0)) + 1
 	var unused := []
-	for kind in FeatRewardDB.KINDS:
+	for kind in ["trigger", "effect", "modifier", "drawback"]:
 		for id in FeatRewardDB.table(kind):
 			if not used.has(id):
 				unused.append(id)
@@ -282,7 +355,7 @@ func _check_option_shape() -> void:
 		var effects := {}
 		for o in opts:
 			effects[o["effect"]] = true
-			if not FeatRewardDB.is_legal(o["trigger"], o["effect"], o["modifier"], o["drawback"]):
+			if not FeatRewardDB.is_legal_option(o):
 				bad.append("illegal %s" % [o])
 			if int(o["cost"]) < FeatRewardDB.BUDGET_MIN or int(o["cost"]) > FeatRewardDB.BUDGET_MAX:
 				bad.append("cost %d" % o["cost"])
@@ -499,3 +572,202 @@ func _check_texts_and_gender() -> void:
 	_expect(m["name"] == "Velo del Paso Justo, Arcano", "masculine agreement: '%s'" % m["name"])
 	_expect(FeatRewardGenerator.format_magnitude(0.8, 1) == "0,8", "decimal comma: 0,8")
 	print("       sample: %s — %s" % [f["name"], f["text"]])
+
+
+
+# --- [13] ability mods: table ------------------------------------------------------------
+
+func _check_ability_mod_table() -> void:
+	print("\n[13] ability mods: who they fit")
+	var no_host := []
+	var slow := []
+	for mod in FeatRewardDB.ABILITY_MODS:
+		var hosts := 0
+		for a in SkillDB.SKILLS:
+			if FeatRewardDB.mod_fits(mod, a):
+				hosts += 1
+				if float(FeatRewardDB.ABILITY_MODS[mod]["icd"]) < float(SkillDB.SKILLS[a].get("cooldown", 0.0)):
+					slow.append("%s on %s" % [mod, a])
+		if hosts == 0:
+			no_host.append(mod)
+	_expect(no_host.is_empty(), "every ability mod fits at least one ability %s" % [no_host])
+	_expect(slow.is_empty(),
+		"every mod's recharge covers its hosts' cooldowns, so short-cooldown abilities do not proc more %s" % [slow])
+
+	var thin := []
+	for a in SkillDB.SKILLS:
+		var n := 0
+		for mod in FeatRewardDB.ABILITY_MODS:
+			if FeatRewardDB.mod_fits(mod, a) and not FeatRewardDB.ability_completions_for(mod).is_empty():
+				n += 1
+		if n < MIN_MODS_PER_ABILITY:
+			thin.append("%s=%d" % [a, n])
+	_expect(thin.is_empty(), "every ability can take >= %d different mods %s" % [MIN_MODS_PER_ABILITY, thin])
+
+	_expect(FeatRewardDB.mod_fits("mist", "frost_nova") and not FeatRewardDB.mod_fits("mist", "smite"),
+		"mods follow ability tags: mist (area) fits Frost Nova, not Smite")
+	_expect(not FeatRewardDB.mod_fits("mist", "no_such_ability") and not FeatRewardDB.mod_fits("no_such_mod", "smite"),
+		"unknown ability or mod never fits")
+
+
+# --- [14] ability mods: exhaustive -----------------------------------------------------------
+
+func _check_ability_mod_exhaustive() -> void:
+	print("\n[14] exhaustive: every ability x mod x modifier x drawback")
+	var forbidden := {}
+	for pair in FeatRewardDB.INCOMPATIBLE:
+		forbidden[pair[0] + "|" + pair[1]] = true
+		forbidden[pair[1] + "|" + pair[0]] = true
+	var total := 0
+	var legal := 0
+	var mismatches := []
+	for a in SkillDB.SKILLS:
+		var tags: Array = SkillDB.SKILLS[a]["tags"]
+		for mod in FeatRewardDB.ABILITY_MODS:
+			var row: Dictionary = FeatRewardDB.ABILITY_MODS[mod]
+			var fits := false
+			if str(row["ability"]) != "":
+				fits = row["ability"] == a
+			elif (row["requires"] as Array).is_empty():
+				fits = true
+			else:
+				for t in row["requires"]:
+					fits = fits or tags.has(t)
+			for m in FeatRewardDB.MODIFIERS:
+				for d in FeatRewardDB.DRAWBACKS:
+					total += 1
+					var cost := int(row["cost"]) + int(FeatRewardDB.MODIFIERS[m]["cost"]) + int(FeatRewardDB.DRAWBACKS[d]["cost"])
+					var clash: bool = forbidden.has(mod + "|" + m) or forbidden.has(mod + "|" + d) or forbidden.has(m + "|" + d)
+					var expected := fits and not clash and cost >= FeatRewardDB.BUDGET_MIN and cost <= FeatRewardDB.BUDGET_MAX
+					var actual := FeatRewardDB.is_legal_ability_mod(a, mod, m, d)
+					if expected != actual and mismatches.size() < 5:
+						mismatches.append([a, mod, m, d])
+					if actual:
+						legal += 1
+	var expected_total := (SkillDB.SKILLS.size() * FeatRewardDB.ABILITY_MODS.size()
+		* FeatRewardDB.MODIFIERS.size() * FeatRewardDB.DRAWBACKS.size())
+	print("       %d combinations, %d legal" % [total, legal])
+	_expect(total == expected_total, "walked all %d ability-mod combinations" % expected_total)
+	_expect(mismatches.is_empty(), "is_legal_ability_mod() agrees with an independent re-check %s" % [mismatches])
+	_expect(FeatRewardDB.legal_ability_combos().size() == legal,
+		"legal_ability_combos() lists exactly the %d legal ones" % legal)
+
+	var thin := []
+	var used := {}
+	for mod in FeatRewardDB.ABILITY_MODS:
+		var n := FeatRewardDB.ability_completions_for(mod).size()
+		if n < MIN_COMPLETIONS_PER_MOD:
+			thin.append("%s=%d" % [mod, n])
+		for c in FeatRewardDB.ability_completions_for(mod):
+			var cost := FeatRewardDB.ability_combo_cost(mod, c[0], c[1])
+			if cost < FeatRewardDB.BUDGET_MIN or cost > FeatRewardDB.BUDGET_MAX:
+				thin.append("%s+%s+%s costs %d" % [mod, c[0], c[1], cost])
+	for c in FeatRewardDB.legal_ability_combos():
+		used[c[1]] = true
+	_expect(thin.is_empty(), "every mod has >= %d legal completions, all inside the budget %s"
+		% [MIN_COMPLETIONS_PER_MOD, thin])
+	_expect(used.size() == FeatRewardDB.ABILITY_MODS.size(), "every ability mod appears in a legal combination")
+
+
+# --- [15] ability mods in offers ---------------------------------------------------------------
+
+func _check_ability_mod_offers() -> void:
+	print("\n[15] ability mods in offers")
+	var prof := _magic_profile()
+
+	var same := true
+	for s in 100:
+		var plain := FeatRewardGenerator.generate_options(s, "f", 0, prof, [])
+		var none := FeatRewardGenerator.generate_options(s, "f", 0, prof, [], 3, [])
+		var junk := FeatRewardGenerator.generate_options(s, "f", 0, prof, [], 3, ["no_such_ability"])
+		same = same and plain == none and plain == junk
+	_expect(same, "no known (real) abilities: offers are identical to the classic generator")
+
+	var a1 := FeatRewardGenerator.generate_options(77, "f", 0, prof, [], 3, ["frost_nova", "smite"])
+	var a2 := FeatRewardGenerator.generate_options(77, "f", 0, prof, [], 3, ["smite", "frost_nova", "smite"])
+	_expect(a1 == a2, "the order (and duplicates) of known abilities do not matter")
+
+	# Two mages, same profile and feat: one knows Frost Nova, the other Smite.
+	var stats := {}
+	for who in [["frost", ["frost_nova"]], ["smite", ["smite"]]]:
+		var abilities := {}
+		var mods := {}
+		var offers_with_mod := 0
+		var too_many := 0
+		var illegal := 0
+		var wild_mods := 0
+		var dup := 0
+		for s in BIAS_SAMPLES:
+			var opts := FeatRewardGenerator.generate_options(s * 13 + 1, "f", 0, prof, [], 3, who[1])
+			var n := 0
+			var keys := {}
+			for o in opts:
+				var key: String = o["ability_mod"] if o["kind"] == "ability_mod" else o["effect"]
+				if keys.has(key):
+					dup += 1
+				keys[key] = true
+				if not FeatRewardDB.is_legal_option(o):
+					illegal += 1
+				if o["kind"] == "ability_mod":
+					n += 1
+					abilities[o["ability"]] = true
+					mods[o["ability_mod"]] = true
+					if o["wildcard"]:
+						wild_mods += 1
+			if n > 0:
+				offers_with_mod += 1
+			if n > FeatRewardGenerator.ABILITY_MOD_MAX_PER_OFFER:
+				too_many += 1
+		stats[who[0]] = mods
+		var rate := float(offers_with_mod) / float(BIAS_SAMPLES)
+		print("       mage with %s: %.1f %% of offers carry an ability mod, mods seen %s"
+			% [who[1], rate * 100.0, mods.keys()])
+		_expect(abilities.keys() == who[1], "%s mage: ability mods only touch abilities it knows %s"
+			% [who[0], abilities.keys()])
+		_expect(illegal == 0 and dup == 0, "%s mage: every option legal, no repeated effect or mod" % who[0])
+		_expect(too_many == 0 and wild_mods == 0,
+			"%s mage: at most %d ability mod per offer, never as a wildcard" % [who[0], FeatRewardGenerator.ABILITY_MOD_MAX_PER_OFFER])
+		# Expected: 1 - (1 - 0.8 * 0.35)^3 ~ 0.63.
+		_expect(rate > 0.5 and rate < 0.75, "%s mage: ability mods show up in a good share of offers (%.2f)" % [who[0], rate])
+	_expect(stats["frost"].has("mist") and not stats["smite"].has("mist")
+		and stats["smite"].has("splinter") and not stats["frost"].has("splinter"),
+		"two mages with different abilities are offered different ability mods")
+
+	var bad_ratio := 0
+	for s in 300:
+		for o in FeatRewardGenerator.generate_options(s, "v", 0, _melee_profile(), [], 3, ["shoulder_bash", "whirlwind"]):
+			if o["kind"] != "ability_mod":
+				continue
+			var row: Dictionary = FeatRewardDB.ABILITY_MODS[o["ability_mod"]]
+			var base := float(row["magnitude"]) / float(row["icd"])
+			if absf(float(o["magnitude"]) / float(o["icd"]) - base) > 1e-6 * base:
+				bad_ratio += 1
+	_expect(bad_ratio == 0, "ability mods keep magnitude / recharge constant under variation too")
+
+
+func _check_ability_mod_texts() -> void:
+	print("\n[16] ability mod texts")
+	var problems := []
+	for c in FeatRewardDB.legal_ability_combos():
+		for v in [-FeatRewardDB.VARIATION, FeatRewardDB.VARIATION]:
+			var o := FeatRewardGenerator._build_mod_option(c[0], c[1], c[2], c[3], v)
+			var row: Dictionary = FeatRewardDB.ABILITY_MODS[c[1]]
+			var ability_name := str(SkillDB.SKILLS[c[0]]["name"])
+			var adj := str(FeatRewardDB.MODIFIERS[c[2]]["adj"][row["gender"]])
+			var name := str(o["name"])
+			var text := str(o["text"])
+			if name != "%s de %s, %s" % [row["noun"], ability_name, adj]:
+				problems.append("name '%s'" % name)
+			if not text.begins_with("Cuando usás " + ability_name + ", ") or not text.ends_with("."):
+				problems.append("sentence shape '%s'" % text)
+			if text.contains("{") or text.contains("  ") or text.contains("..") or _bad_number.search(text) != null:
+				problems.append("text '%s'" % text)
+		if problems.size() > 5:
+			break
+	_expect(problems.is_empty(), "all %d legal ability-mod combinations render clean names and texts %s"
+		% [FeatRewardDB.legal_ability_combos().size(), problems.slice(0, 5)])
+	var sample := FeatRewardGenerator._build_mod_option("frost_nova", "mist", "arcane", "noise", 0.0)
+	_expect(sample["name"] == "Bruma de Frost Nova, Arcana", "feminine agreement: '%s'" % sample["name"])
+	var sample_m := FeatRewardGenerator._build_mod_option("shoulder_bash", "ward", "heavy", "noise", 0.0)
+	_expect(sample_m["name"] == "Resguardo de Shoulder Bash, Pesado", "masculine agreement: '%s'" % sample_m["name"])
+	print("       sample: %s — %s" % [sample["name"], sample["text"]])

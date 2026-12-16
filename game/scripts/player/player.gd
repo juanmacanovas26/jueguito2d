@@ -42,10 +42,12 @@ const CRAFT_SKILL_GAIN := 3.0
 const DISCOVERY_SKILLS := ["heavy_swords", "spellcraft", "archery"]
 const DISCOVERY_THRESHOLDS := [25.0, 50.0, 75.0]
 const DISCOVERY_CHOICES := 3
-## Sampling weight for a candidate belonging to the kit you're CURRENTLY
-## playing, vs. any other kit's ability — "ponderado por el build actual".
-const DISCOVERY_SAME_KIT_WEIGHT := 3.0
-const DISCOVERY_OTHER_KIT_WEIGHT := 1.0
+## "Ponderado por el build actual": a candidate's sampling weight is
+## 1 + DISCOVERY_PROFILE_PULL * its affinity with style_profile() (0..1), so an
+## ability that matches how you fight weighs up to 3x one that doesn't — the
+## same ratio the old same-kit/other-kit weights had, but measured on the
+## character instead of on which kit's starting loadout the ability came from.
+const DISCOVERY_PROFILE_PULL := 2.0
 const STAMINA_REGEN := 28.0
 const MANA_REGEN := 16.0
 const STAMINA_REGEN_DELAY := 0.55
@@ -1467,19 +1469,32 @@ func _offer_discovery() -> void:
 	Game.discovery_offered.emit(candidates)
 
 
+## How this character fights, from its skill points and known abilities
+## (StyleProfile, docs/HAZANAS.md). Derived on demand, never saved.
+func style_profile() -> Dictionary:
+	return StyleProfile.build(progression.points if progression else {}, known_abilities)
+
+
+## Sampling weight of one discovery candidate against `profile`. See
+## DISCOVERY_PROFILE_PULL.
+static func discovery_weight(skill_id: String, profile: Dictionary) -> float:
+	return 1.0 + DISCOVERY_PROFILE_PULL * StyleProfile.affinity(SkillDB.tags_of(skill_id), profile)
+
+
 ## Weighted sample without replacement of up to `count` abilities the player
-## doesn't know yet — the pool this build hasn't picked. See
-## DISCOVERY_SAME_KIT_WEIGHT for the "ponderado por el build actual" rule.
+## doesn't know yet — the pool this build hasn't picked — leaning toward the
+## ones that fit style_profile(). Not tied to kits or LOADOUTS, so an ability
+## that is no kit's default (discovery-only) competes on equal terms.
 func _discovery_candidates(count: int) -> Array[String]:
 	var pool: Array[String] = []
 	var weights: Array[float] = []
-	var current_kit := _kit_name().to_lower()
+	var profile := style_profile()
 	for id in SkillDB.SKILLS:
 		var sid := str(id)
 		if known_abilities.has(sid):
 			continue
 		pool.append(sid)
-		weights.append(DISCOVERY_SAME_KIT_WEIGHT if SkillDB.kit_of(sid) == current_kit else DISCOVERY_OTHER_KIT_WEIGHT)
+		weights.append(discovery_weight(sid, profile))
 
 	var chosen: Array[String] = []
 	while chosen.size() < count and not pool.is_empty():

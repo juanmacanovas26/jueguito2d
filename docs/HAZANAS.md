@@ -2,7 +2,7 @@
 
 > Capa oculta de progresión. Complementa la progresión visible (skills por uso, descubrimiento "1 de 3", `docs/GDD.md`) con momentos especiales en combate que dan recompensas **generadas y distintas para cada personaje**.
 >
-> Código: `game/scripts/data/feat_reward_db.gd` (piezas y presupuesto), `game/scripts/data/feat_reward_generator.gd` (la oferta). Tests: `game/tools/validate_feat_rewards.tscn` (suite `feats` de `run_tests.ps1`).
+> Código: `game/scripts/data/style_profile.gd` (perfil de estilo y vocabulario de etiquetas), `game/scripts/data/feat_reward_db.gd` (piezas, modificadores de habilidad y presupuesto), `game/scripts/data/feat_reward_generator.gd` (la oferta). Tests: `game/tools/validate_feat_rewards.tscn` (suite `feats` de `run_tests.ps1`).
 
 ## Dos capas, a propósito
 
@@ -24,9 +24,27 @@ La idea viene de Shangri-La Frontier: el jugador hace algo notable y el mundo le
 3. **Ultrabalanceada.** Regla de poder horizontal del GDD: todas las recompensas pesan lo mismo, cambia la forma.
 4. **De la mano del arquetipo.** La oferta se inclina hacia cómo juega el personaje (perfil de estilo), con un **20 % de comodines** que vienen de afuera del perfil para sorprender.
 
+## Perfil de estilo
+
+Cómo pelea el personaje, como una distribución sobre el vocabulario de etiquetas. Se deriva cada vez que hace falta (`StyleProfile.build()`, `Player.style_profile()`); no se guarda.
+
+| Fuente | Cómo suma |
+|---|---|
+| Puntos de skill de combate | `heavy_swords`→melee, `spellcraft`→magia, `archery`→distancia. Una skill al tope (100) aporta 1,0. |
+| Habilidades conocidas | Cada una aporta 0,25, repartido entre sus etiquetas (`"tags"` en `SkillDB`). |
+| Eventos de combate (pendiente) | Esquivas, bloqueos, distancia de pelea, como promedio móvil. Solo contra enemigos que pueden matarte, nunca muñecos. |
+
+Las skills de recolección, la artesanía y la vitalidad no dicen nada del estilo y no suman.
+
+Lo usan dos sistemas:
+- **El descubrimiento "1 de 3"** (`Player._discovery_candidates()`): cada candidata pesa `1 + 2 × afinidad`, o sea hasta 3 veces más si encaja con el perfil. Reemplaza el viejo peso "mismo kit / otro kit": ya no depende de `LOADOUTS`, así que puede haber habilidades que solo se descubren.
+- **Las hazañas**: la oferta se inclina hacia el perfil (ver más abajo).
+
+El perfil y el vocabulario pueden estar en el cliente. La tabla de piezas no.
+
 ## Anatomía de una recompensa
 
-Exactamente una pieza de cada tipo:
+Hay dos formas de recompensa. La **clásica** tiene exactamente una pieza de cada tipo:
 
 | Tipo | Qué aporta | Ejemplo |
 |---|---|---|
@@ -36,6 +54,18 @@ Exactamente una pieza de cada tipo:
 | Contrapartida | Lo que te cuesta. Resta poder | "Pero los enemigos cercanos se fijan en vos" |
 
 Nombre resultante: **Égida del Paso Justo, Arcana** (o **Velo del Paso Justo, Arcano**).
+
+### Modificadores de habilidad
+
+La segunda forma cambia una habilidad que el personaje **ya conoce**: modificador de habilidad + modificador + contrapartida. La habilidad hace de disparador, así que el costo del modificador de habilidad cubre las dos cosas. Mismo presupuesto, mismos pares prohibidos, misma regla de variación.
+
+> **Bruma de Frost Nova, Arcana**: Cuando usás Frost Nova, deja también una bruma que ralentiza un 30 % a quien la pise durante 3 s, y además te devuelve algo de maná. Pero los enemigos cercanos se fijan en vos.
+
+- Un modificador de habilidad le sirve a una habilidad si ella tiene alguna de las etiquetas de `requires` (vacío = cualquiera), o si lo fija a una habilidad concreta con el campo `ability`.
+- Su recarga interna es **siempre la propia**, y el test exige que sea mayor o igual que la recarga de cualquier habilidad a la que le sirva. Así la misma Brasa se activa igual de seguido sobre Smite (1 s) que sobre Frost Nova (8 s).
+- Tabla actual: 8 modificadores de habilidad (Bruma, Onda, Esquirla, Brasa, Resguardo, Abrojo, Retorno, Envión). Cada habilidad admite al menos 4. Son 4032 combinaciones contra las 7 habilidades, de las que 955 son legales.
+- En una oferta, una opción que no es comodín se vuelve modificador de habilidad con probabilidad 0,35, como máximo una por oferta y nunca como comodín. Resultado: ~61 % de las ofertas trae uno. Si el personaje no conoce ninguna habilidad compatible, la oferta es idéntica a la del generador clásico.
+- Así dos magos con el mismo perfil pero habilidades distintas reciben cosas distintas: el de Frost Nova puede ver Bruma, el de Smite puede ver Esquirla.
 
 ### Presupuesto de poder
 
@@ -50,7 +80,7 @@ Cada recompensa generada lleva una variación de **±15 %** que multiplica la ma
 
 ### Etiquetas
 
-Vocabulario único (`FeatRewardDB.TAGS`): `melee`, `ranged`, `magic`, `area`, `single`, `control`, `mobility`, `defense`, `sustain`, `burst`. Es el mismo que van a usar el perfil de estilo y las filas de `SkillDB`.
+Vocabulario único (`StyleProfile.TAGS`, con alias `FeatRewardDB.TAGS`): `melee`, `ranged`, `magic`, `area`, `single`, `control`, `mobility`, `defense`, `sustain`, `burst`. Lo usan el perfil de estilo, las filas de `SkillDB` y las piezas de hazaña.
 
 Cada arquetipo tiene tres efectos propios para que ninguno reciba cosas de su estilo menos seguido que otro:
 - **Melee:** Égida, Impulso, Tajo.
@@ -82,6 +112,8 @@ La afinidad de una pieza es el peso de su mejor etiqueta dividido por el de la e
 | 500 jugadores idénticos: ofertas distintas | 500 | ≥ 495 |
 | Efectos del propio arquetipo (sin comodines) | ~60 % (vs ~30 % sin perfil) | ≥ 1,5× |
 | Comodines | ~19 % | 16–24 % |
+| Ofertas con un modificador de habilidad (mago con 1 habilidad) | ~61 % | 50–75 % |
+| Descubrimiento: Whirlwind vs Frost Nova con 40 pts de espada | 0,62 | ±0,08 del valor predicho |
 
 ## Reglas que no se negocian
 
@@ -91,16 +123,21 @@ La afinidad de una pieza es el peso de su mejor etiqueta dividido por el de la e
 
 ## Pendientes
 
-**Próximo paso (acordado):**
-1. **Perfil de estilo.** Derivarlo de lo que el personaje ya tiene: puntos de skill (`heavy_swords`→melee, `spellcraft`→magia, `archery`→distancia) y etiquetas de las habilidades conocidas (agregar `"tags"` a cada fila de `SkillDB` con el vocabulario de arriba). Más adelante se suman eventos de combate (esquivas, bloqueos, distancia) como promedio móvil, solo contra enemigos que pueden matarte, nunca muñecos. Propuesta: que el descubrimiento "1 de 3" también pondere por este perfil en vez de por kit (`DISCOVERY_SAME_KIT_WEIGHT`), lo que además permite habilidades que solo se descubren.
-2. **Modificadores de habilidad.** Nuevo tipo de pieza que modifica una habilidad que el personaje ya conoce ("tu Frost Nova además deja una bruma"). Respeta el presupuesto, con una recarga interna mínima para que no se active demasiado seguido en habilidades de recarga corta como Smite (1 s). Cubierto por el test exhaustivo.
-3. Extender `validate_feat_rewards` para ambas cosas.
+**Hecho:**
+- Perfil de estilo derivado de puntos de skill y habilidades conocidas, con etiquetas en todas las filas de `SkillDB`.
+- El descubrimiento "1 de 3" pondera por perfil en vez de por kit.
+- Modificadores de habilidad, cubiertos por el test exhaustivo.
 
-**Después:**
-- `FeatSystem`: detectar hazañas desde señales de combate, con carga oculta y mínimo garantizado, enfriamiento oculto y cada hazaña una vez por personaje.
+**Siguiente:**
+- Sumar eventos de combate al perfil (promedio móvil, solo contra enemigos que pueden matarte).
+- `FeatSystem`: detectar hazañas desde señales de combate, con carga oculta y mínimo garantizado, enfriamiento oculto y cada hazaña una vez por personaje. Le pasa al generador `style_profile()` y `known_abilities`.
 - Semilla del personaje en el save y en el creador de personaje.
-- Ejecutar los efectos en combate (magnitud, recarga interna, contrapartida).
+- Ejecutar los efectos en combate (magnitud, recarga interna, contrapartida), incluidos los modificadores de habilidad.
 - Slots: 1 activo + 2 pasivos.
 - UI narrada de la oferta.
+
+**Preguntas abiertas:**
+- ¿Qué pasa con un modificador de habilidad si el personaje olvida esa habilidad? Hoy no se pueden olvidar, pero el cap de 700 empuja a cambiar de build.
+- ¿Las skills de recolección y artesanía deberían alimentar algún perfil propio (para hazañas fuera del combate)?
 
 > Nota: la primera versión de estos archivos se perdió antes de commitearse y se reconstruyó el 16/12/2026 a partir del diseño. Las piezas y los números de esta tabla son los de la reconstrucción.

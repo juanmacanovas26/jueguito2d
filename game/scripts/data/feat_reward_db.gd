@@ -28,8 +28,15 @@ extends RefCounted
 ## chain, echo) plus sap for nobody in particular, so no archetype is offered
 ## its own kind of reward noticeably less often than another.
 ##
-## TAGS use one shared vocabulary (TAGS) so the same words can describe the
-## player's style profile, SkillDB abilities and feats themselves.
+## TAGS use one shared vocabulary (StyleProfile.TAGS) so the same words
+## describe the player's style profile, SkillDB abilities and feats.
+##
+## ABILITY MODS are the second reward shape: instead of trigger + effect, one
+## piece that changes an ability the character ALREADY knows ("Cuando usás
+## Frost Nova, deja también una bruma ..."), plus a modifier and a drawback.
+## The ability itself is the trigger, so the mod's cost covers both. Same
+## budget, same forbidden pairs, same variation rule. That is how two mages
+## with different abilities get different rewards.
 ##
 ## SERVER NOTE: this table, like the feat conditions, must never ship to the
 ## client once there is a server. The client only ever receives the rendered
@@ -41,16 +48,11 @@ const BUDGET_MIN := 7
 const BUDGET_MAX := 8
 const VARIATION := 0.15
 
-const KINDS := ["trigger", "effect", "modifier", "drawback"]
+const KINDS := ["trigger", "effect", "modifier", "drawback", "ability_mod"]
 
-## The shared tag vocabulary. Order matters: anything that iterates tags
-## (profile normalisation, hashing) walks this array, never a Dictionary's
-## insertion order, so results do not depend on how a caller built its input.
-const TAGS := [
-	"melee", "ranged", "magic",
-	"area", "single",
-	"control", "mobility", "defense", "sustain", "burst",
-]
+## The shared tag vocabulary lives in StyleProfile (client-safe); this is an
+## alias so piece rows and tests can keep saying FeatRewardDB.TAGS.
+const TAGS := StyleProfile.TAGS
 
 ## `icd` is the base internal recharge, in seconds. Rarer triggers cost less
 ## and recharge slower.
@@ -208,6 +210,55 @@ const DRAWBACKS := {
 	"mind_drain": {"cost": -1, "tags": ["magic"], "text": "te cuesta 15 de maná al activarse"},
 }
 
+## Ability mods. A mod fits an ability if `ability` names it, or — when
+## `ability` is "" — if the ability has at least one of `requires` (empty
+## `requires` = any ability). `icd` must be at least every fitting ability's
+## own cooldown, so the mod's rate is its own recharge, never the ability's:
+## a mod on Smite (1 s) procs exactly as often as the same mod on Caltrops
+## (10 s). `{mag}` as in EFFECTS; the reward is named "<noun> de <ability>".
+const ABILITY_MODS := {
+	"mist": {
+		"cost": 7, "tags": ["control", "area"], "requires": ["area"], "ability": "",
+		"noun": "Bruma", "gender": "f", "icd": 14.0, "magnitude": 30.0, "mag_decimals": 0,
+		"text": "deja también una bruma que ralentiza un {mag} % a quien la pise durante 3 s",
+	},
+	"shockwave": {
+		"cost": 7, "tags": ["melee", "area"], "requires": ["mobility"], "ability": "",
+		"noun": "Onda", "gender": "f", "icd": 14.0, "magnitude": 80.0, "mag_decimals": 0,
+		"text": "termina con una onda que inflige el {mag} % de tu daño base a quienes estén cerca",
+	},
+	"splinter": {
+		"cost": 7, "tags": ["single", "burst"], "requires": ["single"], "ability": "",
+		"noun": "Esquirla", "gender": "f", "icd": 12.0, "magnitude": 50.0, "mag_decimals": 0,
+		"text": "suelta también una esquirla que salta a otro enemigo con el {mag} % del daño",
+	},
+	"embers": {
+		"cost": 8, "tags": ["burst", "magic"], "requires": ["magic"], "ability": "",
+		"noun": "Brasa", "gender": "f", "icd": 16.0, "magnitude": 20.0, "mag_decimals": 0,
+		"text": "deja también brasas que queman el {mag} % de tu daño base por segundo durante 3 s",
+	},
+	"ward": {
+		"cost": 7, "tags": ["defense", "melee"], "requires": ["melee"], "ability": "",
+		"noun": "Resguardo", "gender": "m", "icd": 18.0, "magnitude": 12.0, "mag_decimals": 0,
+		"text": "te deja también un resguardo que absorbe daño equivalente al {mag} % de tu vida",
+	},
+	"snare": {
+		"cost": 6, "tags": ["control", "ranged"], "requires": ["ranged"], "ability": "",
+		"noun": "Abrojo", "gender": "m", "icd": 15.0, "magnitude": 1.0, "mag_decimals": 1,
+		"text": "siembra también un abrojo que inmoviliza {mag} s al primero que lo pise",
+	},
+	"refund": {
+		"cost": 6, "tags": ["sustain"], "requires": [], "ability": "",
+		"noun": "Retorno", "gender": "m", "icd": 12.0, "magnitude": 40.0, "mag_decimals": 0,
+		"text": "te devuelve el {mag} % de lo que te costó usarla",
+	},
+	"momentum": {
+		"cost": 7, "tags": ["mobility"], "requires": [], "ability": "",
+		"noun": "Envión", "gender": "m", "icd": 12.0, "magnitude": 30.0, "mag_decimals": 0,
+		"text": "te da un envión de un {mag} % más de velocidad durante 2 s",
+	},
+}
+
 ## Pairs that may never share a reward: they cancel each other out, stack
 ## into something degenerate, or make the text contradict itself.
 const INCOMPATIBLE := [
@@ -227,10 +278,21 @@ const INCOMPATIBLE := [
 	["precise", "mark"],                # two guaranteed boosts on one hit: one-shot
 	["swift", "surge"],                 # stacked speed: endless kiting
 	["arcane", "mind_drain"],           # gives mana, takes mana
+	# ability mods
+	["mist", "frozen"],                 # stacked slow
+	["snare", "frozen"],                # stacked crowd control
+	["snare", "heavy"],                 # pushes away what it just rooted
+	["ward", "exposed"],                # shield then take more damage
+	["momentum", "swift"],              # stacked speed
+	["momentum", "sluggish"],           # speed up, then slow down
+	["refund", "arcane"],               # stacked resource refund
+	["refund", "mind_drain"],           # refunds the cost, then charges it
 ]
 
 static var _legal_cache: Array = []
 static var _by_effect_cache: Dictionary = {}
+static var _ability_legal_cache: Array = []
+static var _by_mod_cache: Dictionary = {}
 
 
 static func table(kind: String) -> Dictionary:
@@ -239,6 +301,7 @@ static func table(kind: String) -> Dictionary:
 		"effect": return EFFECTS
 		"modifier": return MODIFIERS
 		"drawback": return DRAWBACKS
+		"ability_mod": return ABILITY_MODS
 	return {}
 
 
@@ -301,3 +364,75 @@ static func completions_for(effect: String) -> Array:
 		for c in legal_combos():
 			_by_effect_cache[c[1]].append([c[0], c[2], c[3]])
 	return _by_effect_cache.get(effect, [])
+
+
+# --- ability mods -----------------------------------------------------------------
+
+## True if `mod` can attach to the SkillDB ability `ability`.
+static func mod_fits(mod: String, ability: String) -> bool:
+	if not ABILITY_MODS.has(mod) or not SkillDB.has_skill(ability):
+		return false
+	var row: Dictionary = ABILITY_MODS[mod]
+	var pinned := str(row.get("ability", ""))
+	if pinned != "":
+		return pinned == ability
+	var requires: Array = row.get("requires", [])
+	if requires.is_empty():
+		return true
+	var tags := SkillDB.tags_of(ability)
+	for t in requires:
+		if tags.has(t):
+			return true
+	return false
+
+
+static func ability_combo_cost(mod: String, modifier: String, drawback: String) -> int:
+	return (int(ABILITY_MODS[mod]["cost"]) + int(MODIFIERS[modifier]["cost"])
+		+ int(DRAWBACKS[drawback]["cost"]))
+
+
+static func is_legal_ability_mod(ability: String, mod: String, modifier: String, drawback: String) -> bool:
+	if not (MODIFIERS.has(modifier) and DRAWBACKS.has(drawback)) or not mod_fits(mod, ability):
+		return false
+	var cost := ability_combo_cost(mod, modifier, drawback)
+	if cost < BUDGET_MIN or cost > BUDGET_MAX:
+		return false
+	return not (is_incompatible(mod, modifier) or is_incompatible(mod, drawback)
+		or is_incompatible(modifier, drawback))
+
+
+## Every legal [ability, mod, modifier, drawback] over all SkillDB abilities.
+static func legal_ability_combos() -> Array:
+	if _ability_legal_cache.is_empty():
+		for a in SkillDB.SKILLS:
+			for mod in ABILITY_MODS:
+				for m in MODIFIERS:
+					for d in DRAWBACKS:
+						if is_legal_ability_mod(a, mod, m, d):
+							_ability_legal_cache.append([a, mod, m, d])
+	return _ability_legal_cache
+
+
+## mod id -> legal [modifier, drawback] completions. They do not depend on
+## the ability: the ability only decides whether the mod fits at all.
+static func ability_completions_for(mod: String) -> Array:
+	if _by_mod_cache.is_empty():
+		for id in ABILITY_MODS:
+			var list := []
+			for m in MODIFIERS:
+				for d in DRAWBACKS:
+					var cost := ability_combo_cost(id, m, d)
+					if cost < BUDGET_MIN or cost > BUDGET_MAX:
+						continue
+					if is_incompatible(id, m) or is_incompatible(id, d) or is_incompatible(m, d):
+						continue
+					list.append([m, d])
+			_by_mod_cache[id] = list
+	return _by_mod_cache.get(mod, [])
+
+
+## Checks a generated option of either shape.
+static func is_legal_option(o: Dictionary) -> bool:
+	if str(o.get("kind", "")) == "ability_mod":
+		return is_legal_ability_mod(o["ability"], o["ability_mod"], o["modifier"], o["drawback"])
+	return is_legal(o["trigger"], o["effect"], o["modifier"], o["drawback"])

@@ -20,8 +20,16 @@ extends RefCounted
 ## from being starved: how often an effect is offered depends on the
 ## character, not on how many combinations happen to fit the budget.
 ##
-## Options in one offer never share an effect, so the choice is between
-## different things, not between variants of the same one.
+## ABILITY MODS (second shape, FeatRewardDB.ABILITY_MODS): when the character
+## knows abilities a mod fits, a non-wildcard option becomes an ability mod
+## with ABILITY_MOD_CHANCE — at most ABILITY_MOD_MAX_PER_OFFER per offer, so
+## the classic effects stay the backbone. Wildcards never are ability mods:
+## a mod on something you already use is the opposite of "from outside".
+## With no fitting known ability, no extra random draw happens, so offers are
+## exactly what they would be without the ability-mod shape.
+##
+## Options in one offer never share an effect (or ability mod), so the choice
+## is between different things, not between variants of the same one.
 
 ## Share of options that ignore the profile and come from outside it.
 const WILDCARD_CHANCE := 0.2
@@ -33,27 +41,47 @@ const PROFILE_PULL := 4.0
 const FEAT_TAG_SHARE := 0.25
 ## A wildcard effect must have a normalised affinity at most this high.
 const WILDCARD_MAX_AFFINITY := 0.25
+## Chance that a non-wildcard option is an ability mod, when one fits.
+const ABILITY_MOD_CHANCE := 0.35
+const ABILITY_MOD_MAX_PER_OFFER := 1
 
 
 ## Returns up to `count` option dictionaries (fewer only if there are fewer
 ## effects than `count`). Each option:
-##   trigger, effect, modifier, drawback   piece ids
+##   kind        "effect" or "ability_mod"
+##   trigger, effect           piece ids ("" for an ability mod)
+##   ability, ability_mod      SkillDB id and mod id ("" for an effect)
+##   modifier, drawback        piece ids
 ##   cost        int, inside FeatRewardDB's budget
 ##   variation   float in [-VARIATION, +VARIATION]
-##   magnitude   effect magnitude * (1 + variation)
-##   icd         trigger recharge * (1 + variation)
+##   magnitude   effect/mod magnitude * (1 + variation)
+##   icd         trigger/mod recharge * (1 + variation)
 ##   wildcard    true if picked from outside the profile
 ##   name, text  what the player reads
-## `profile` and `feat_tags` may be empty. Unknown tags are ignored.
+## `profile` (StyleProfile.build()), `feat_tags` and `known_abilities` may be
+## empty. Unknown tags and abilities are ignored; ability order is irrelevant.
 static func generate_options(character_seed: int, feat_id: String, feat_count: int,
-		profile: Dictionary, feat_tags: Array, count := 3) -> Array[Dictionary]:
+		profile: Dictionary, feat_tags: Array, count := 3,
+		known_abilities: Array = []) -> Array[Dictionary]:
 	var rng := Xorshift32.new(seed_for(character_seed, feat_id, feat_count))
 	var aff := _affinities(blend_profile(profile, feat_tags))
+	var mod_pairs := fitting_mods(known_abilities)
 
 	var options: Array[Dictionary] = []
 	var used_effects: Array[String] = []
+	var used_mods: Array[String] = []
 	while options.size() < count and used_effects.size() < FeatRewardDB.EFFECTS.size():
 		var wildcard := rng.randf() < WILDCARD_CHANCE
+		if not wildcard and used_mods.size() < ABILITY_MOD_MAX_PER_OFFER:
+			var open_pairs := mod_pairs.filter(func(pair): return not used_mods.has(pair[1]))
+			if not open_pairs.is_empty() and rng.randf() < ABILITY_MOD_CHANCE:
+				var pair: Array = _pick_mod_pair(rng, aff, open_pairs)
+				used_mods.append(pair[1])
+				var mod_completion := _pick_mod_completion(rng, aff, pair[1])
+				var mod_variation := (rng.randf() * 2.0 - 1.0) * FeatRewardDB.VARIATION
+				options.append(_build_mod_option(pair[0], pair[1], mod_completion[0],
+					mod_completion[1], mod_variation))
+				continue
 		var effect := _pick_effect(rng, aff, wildcard, used_effects)
 		used_effects.append(effect)
 		var completion := _pick_completion(rng, aff, wildcard, effect)
@@ -61,6 +89,24 @@ static func generate_options(character_seed: int, feat_id: String, feat_count: i
 		options.append(_build_option(completion[0], effect, completion[1], completion[2],
 			variation, wildcard))
 	return options
+
+
+## Every [ability, mod] where the character knows `ability` and `mod` fits
+## it and has at least one legal completion, in a canonical order (sorted
+## ability ids, then table order) so the caller's ordering never matters.
+static func fitting_mods(known_abilities: Array) -> Array:
+	var abilities: Array[String] = []
+	for a in known_abilities:
+		var id := str(a)
+		if SkillDB.has_skill(id) and not abilities.has(id):
+			abilities.append(id)
+	abilities.sort()
+	var pairs := []
+	for a in abilities:
+		for mod in FeatRewardDB.ABILITY_MODS:
+			if FeatRewardDB.mod_fits(mod, a) and not FeatRewardDB.ability_completions_for(mod).is_empty():
+				pairs.append([a, str(mod)])
+	return pairs
 
 
 ## FNV-1a (32-bit) over a canonical string. Never 0, since xorshift32 is
@@ -75,11 +121,11 @@ static func seed_for(character_seed: int, feat_id: String, feat_count: int) -> i
 ## Mixes the character's profile with the feat's tags into one distribution
 ## over FeatRewardDB.TAGS, summing to 1 (or all zeros if both are empty).
 static func blend_profile(profile: Dictionary, feat_tags: Array) -> Dictionary:
-	var p := _normalized(profile)
+	var p := StyleProfile.normalized(profile)
 	var f_raw := {}
 	for t in feat_tags:
 		f_raw[str(t)] = 1.0
-	var f := _normalized(f_raw)
+	var f := StyleProfile.normalized(f_raw)
 	var p_share := 1.0 - FEAT_TAG_SHARE
 	var f_share := FEAT_TAG_SHARE
 	if _total(p) == 0.0:
@@ -94,32 +140,10 @@ static func blend_profile(profile: Dictionary, feat_tags: Array) -> Dictionary:
 	return out
 
 
-## 0..1: how close a piece is to the blended profile — its best tag's
-## weight relative to the profile's top tag. Using the best tag (not a sum)
-## keeps pieces with many tags from being favoured just for having them.
+## 0..1: how close a piece is to the blended profile. See
+## StyleProfile.affinity().
 static func affinity(tags: Array, blended: Dictionary) -> float:
-	var top := 0.0
-	for t in FeatRewardDB.TAGS:
-		top = maxf(top, float(blended[t]))
-	if top <= 0.0:
-		return 0.0
-	var best := 0.0
-	for t in tags:
-		best = maxf(best, float(blended.get(str(t), 0.0)))
-	return best / top
-
-
-static func _normalized(weights: Dictionary) -> Dictionary:
-	var out := {}
-	var total := 0.0
-	for t in FeatRewardDB.TAGS:
-		var w := maxf(0.0, float(weights.get(t, 0.0)))
-		out[t] = w
-		total += w
-	if total > 0.0:
-		for t in FeatRewardDB.TAGS:
-			out[t] = out[t] / total
-	return out
+	return StyleProfile.affinity(tags, blended)
 
 
 static func _total(weights: Dictionary) -> float:
@@ -134,7 +158,7 @@ static func _total(weights: Dictionary) -> float:
 ## repeat it for every completion of every option.
 static func _affinities(blended: Dictionary) -> Dictionary:
 	var out := {}
-	for kind in ["trigger", "effect", "modifier"]:
+	for kind in ["trigger", "effect", "modifier", "ability_mod"]:
 		var tab := FeatRewardDB.table(kind)
 		for id in tab:
 			out[id] = affinity(tab[id]["tags"], blended)
@@ -188,6 +212,21 @@ static func _pick_completion(rng: Xorshift32, aff: Dictionary, wildcard: bool,
 	return completions[_weighted_index(rng, weights)]
 
 
+static func _pick_mod_pair(rng: Xorshift32, aff: Dictionary, pairs: Array) -> Array:
+	var weights: Array[float] = []
+	for pair in pairs:
+		weights.append(1.0 + PROFILE_PULL * float(aff[pair[1]]))
+	return pairs[_weighted_index(rng, weights)]
+
+
+static func _pick_mod_completion(rng: Xorshift32, aff: Dictionary, mod: String) -> Array:
+	var completions := FeatRewardDB.ability_completions_for(mod)
+	var weights: Array[float] = []
+	for c in completions:
+		weights.append(1.0 + PROFILE_PULL * float(aff[c[0]]))
+	return completions[_weighted_index(rng, weights)]
+
+
 static func _weighted_index(rng: Xorshift32, weights: Array[float]) -> int:
 	var total := 0.0
 	for w in weights:
@@ -217,7 +256,9 @@ static func _build_option(trigger: String, effect: String, modifier: String, dra
 		trigger_text.substr(0, 1).to_upper(), trigger_text.substr(1),
 		effect_text, m["text"], d["text"]]
 	return {
-		"trigger": trigger, "effect": effect, "modifier": modifier, "drawback": drawback,
+		"kind": "effect",
+		"trigger": trigger, "effect": effect, "ability": "", "ability_mod": "",
+		"modifier": modifier, "drawback": drawback,
 		"cost": FeatRewardDB.combo_cost(trigger, effect, modifier, drawback),
 		"variation": variation,
 		"magnitude": magnitude,
@@ -225,6 +266,29 @@ static func _build_option(trigger: String, effect: String, modifier: String, dra
 		"wildcard": wildcard,
 		"name": name,
 		"text": text,
+	}
+
+
+static func _build_mod_option(ability: String, mod: String, modifier: String, drawback: String,
+		variation: float) -> Dictionary:
+	var a := SkillDB.get_skill(ability)
+	var row: Dictionary = FeatRewardDB.ABILITY_MODS[mod]
+	var m: Dictionary = FeatRewardDB.MODIFIERS[modifier]
+	var d: Dictionary = FeatRewardDB.DRAWBACKS[drawback]
+	var ability_name := str(a.get("name", ability))
+	var magnitude := float(row["magnitude"]) * (1.0 + variation)
+	var mod_text := str(row["text"]).replace("{mag}", format_magnitude(magnitude, int(row["mag_decimals"])))
+	return {
+		"kind": "ability_mod",
+		"trigger": "", "effect": "", "ability": ability, "ability_mod": mod,
+		"modifier": modifier, "drawback": drawback,
+		"cost": FeatRewardDB.ability_combo_cost(mod, modifier, drawback),
+		"variation": variation,
+		"magnitude": magnitude,
+		"icd": float(row["icd"]) * (1.0 + variation),
+		"wildcard": false,
+		"name": "%s de %s, %s" % [row["noun"], ability_name, m["adj"][str(row["gender"])]],
+		"text": "Cuando usás %s, %s, %s. Pero %s." % [ability_name, mod_text, m["text"], d["text"]],
 	}
 
 

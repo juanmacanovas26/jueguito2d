@@ -1,6 +1,6 @@
 class_name DataIntegrity
 extends RefCounted
-## Coherence checks over the static game data (ItemDB, CraftDB).
+## Coherence checks over the static game data (ItemDB, CraftDB, SkillDB).
 ##
 ## These catch the class of bug that otherwise only shows up hours into play: a
 ## recipe whose output was renamed, an equippable with a typo'd type so it can
@@ -25,6 +25,7 @@ static func check() -> Array:
 	var problems: Array = []
 	problems.append_array(_check_items())
 	problems.append_array(_check_recipes())
+	problems.append_array(_check_skill_tags())
 	return problems
 
 
@@ -105,4 +106,22 @@ static func _check_recipes() -> Array:
 				problems.append("%s needs %d of '%s'" % [where, int(inputs[item_id]), str(item_id)])
 			if str(item_id) == out_id:
 				problems.append("%s consumes its own output" % where)
+	return problems
+
+
+## Every ability needs style tags from the shared vocabulary, or it silently
+## drops out of the style profile, discovery weighting and feat ability mods.
+static func _check_skill_tags() -> Array:
+	var problems: Array = []
+	for id in SkillDB.SKILLS:
+		var tags: Array = SkillDB.SKILLS[id].get("tags", [])
+		if tags.is_empty():
+			problems.append("skill '%s' has no tags" % id)
+		var seen := {}
+		for t in tags:
+			if not StyleProfile.TAGS.has(t):
+				problems.append("skill '%s' has tag '%s', which is not in StyleProfile.TAGS" % [id, t])
+			if seen.has(t):
+				problems.append("skill '%s' lists tag '%s' twice" % [id, t])
+			seen[t] = true
 	return problems
