@@ -171,14 +171,14 @@ static func style_bar(bar: ProgressBar, fill_col: Color, radius: int = 3) -> voi
 	bar.add_theme_stylebox_override("fill", fill)
 
 
-## HD 9-patch sculpted medieval frame StyleBoxTexture (3D-shaded bronze/gold + gems).
+## HD 9-patch sculpted medieval frame StyleBoxTexture (warm antique brass & carved oak).
 static func make_hd_window_box(pad_h: int = 0, pad_v: int = 0, pad_top: int = -1) -> StyleBoxTexture:
 	var sb: StyleBoxTexture = StyleBoxTexture.new()
 	sb.texture = TEX_WINDOW_HD
-	sb.texture_margin_left = 44.0
-	sb.texture_margin_top = 44.0
-	sb.texture_margin_right = 44.0
-	sb.texture_margin_bottom = 44.0
+	sb.texture_margin_left = 56.0
+	sb.texture_margin_top = 56.0
+	sb.texture_margin_right = 56.0
+	sb.texture_margin_bottom = 56.0
 	sb.content_margin_left = float(pad_h)
 	sb.content_margin_right = float(pad_h)
 	sb.content_margin_top = float(pad_top if pad_top >= 0 else pad_v)
@@ -188,14 +188,14 @@ static func make_hd_window_box(pad_h: int = 0, pad_v: int = 0, pad_top: int = -1
 	return sb
 
 
-## HD 9-patch heavy forged iron & gold dock frame (UnitFrame, ActionBar, MicroMenu).
+## HD 9-patch sleek HUD dock frame (UnitFrame, Minimap, ActionBar, MicroMenu).
 static func make_hd_dock_box(pad_h: int = 0, pad_v: int = 0) -> StyleBoxTexture:
 	var sb: StyleBoxTexture = StyleBoxTexture.new()
 	sb.texture = TEX_DOCK_HD
-	sb.texture_margin_left = 34.0
-	sb.texture_margin_top = 34.0
-	sb.texture_margin_right = 34.0
-	sb.texture_margin_bottom = 34.0
+	sb.texture_margin_left = 40.0
+	sb.texture_margin_top = 40.0
+	sb.texture_margin_right = 40.0
+	sb.texture_margin_bottom = 40.0
 	sb.content_margin_left = float(pad_h)
 	sb.content_margin_right = float(pad_h)
 	sb.content_margin_top = float(pad_v)

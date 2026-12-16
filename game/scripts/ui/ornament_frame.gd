@@ -93,23 +93,23 @@ func _draw() -> void:
 		Style.WINDOW:
 			var csz: Vector2 = UiTheme.TEX_CREST_CROWN_HD.get_size()
 			var aspect: float = csz.y / maxf(1.0, csz.x)
-			var ch: float = 48.0
+			var ch: float = 42.0
 			var cw: float = minf(ch / maxf(0.15, aspect), w * 0.42)
 			ch = cw * aspect
-			draw_texture_rect(UiTheme.TEX_CREST_CROWN_HD, Rect2((w - cw) * 0.5, -ch * 0.52, cw, ch), false)
+			draw_texture_rect(UiTheme.TEX_CREST_CROWN_HD, Rect2((w - cw) * 0.5, -ch * 0.62, cw, ch), false)
 		Style.UNIT_FRAME, Style.MINIMAP:
 			var csz2: Vector2 = UiTheme.TEX_CREST_CROWN_HD.get_size()
 			var aspect2: float = csz2.y / maxf(1.0, csz2.x)
-			var ch2: float = 34.0
-			var cw2: float = minf(ch2 / maxf(0.15, aspect2), w * 0.46)
+			var ch2: float = 30.0
+			var cw2: float = minf(ch2 / maxf(0.15, aspect2), w * 0.44)
 			ch2 = cw2 * aspect2
-			draw_texture_rect(UiTheme.TEX_CREST_CROWN_HD, Rect2((w - cw2) * 0.5, -ch2 * 0.50, cw2, ch2), false)
+			draw_texture_rect(UiTheme.TEX_CREST_CROWN_HD, Rect2((w - cw2) * 0.5, -ch2 * 0.60, cw2, ch2), false)
 		Style.DOCK:
 			# Iconic World of Warcraft sculpted Gryphon Endcap Statues gripping
-			# the left and right ends of the main action bar (sized to stay
+			# the left and right ends of the main action bar (true aspect 188:256,
 			# cleanly clear of the bottom-right MicroDock even at 1280x720).
-			var gw: float = 82.0
-			var gh: float = 96.0
+			var gw: float = 76.0
+			var gh: float = 104.0
 			var gy: float = h - gh + 2.0
 			draw_texture_rect(UiTheme.TEX_GRYPHON_L_HD, Rect2(-gw + 10.0, gy, gw, gh), false)
 			draw_texture_rect(UiTheme.TEX_GRYPHON_R_HD, Rect2(w - 10.0, gy, gw, gh), false)

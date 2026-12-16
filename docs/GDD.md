@@ -113,7 +113,7 @@ El arquetipo fija stats iniciales y acceso más barato a ciertas ramas de la red
 - **Núcleo garantizado**: 3–4 skills básicas del arquetipo siempre disponibles sin roll — el personaje es jugable pase lo que pase.
 - **Wildcards raros** en drops/eventos, fuera de la ponderación normal (motor de historias tipo "encontré un tomo rarísimo y ahí arrancó mi build").
 - **Válvulas de escape:** reroll limitado obtenido por logro/juego (**nunca cash shop** — sería pay-to-win directo sobre progresión), ventana de gracia con 1-2 rerolls gratis en niveles bajos.
-- **Hazañas (capa oculta):** recompensas generadas por piezas con presupuesto de poder fijo, distintas por personaje, sin lista ni barras visibles. Detalle en `docs/HAZANAS.md`.
+- **Hazañas (capa oculta):** momentos especiales en combate que dan recompensas generadas y distintas para cada personaje, con el mismo poder para todos y sin mostrarse como sistema. Diseño completo en `docs/HAZANAS.md`.
 
 ### Ritmo objetivo
 
@@ -178,11 +178,12 @@ creador de personaje), UI de reasignar qué ability va en qué slot.
 **Implementado (prototipo) — descubrimiento "1 de 3":** cruzar 25/50/75
 puntos en una skill de combate (Espadas Pesadas/Hechicería/Puntería) dispara
 `Game.discovery_offered` con 3 abilities que el personaje todavía no conoce,
-ponderadas por afinidad con el kit actual (`Player._discovery_candidates()`,
-`SkillDB.kit_of()`) — hoy con sólo 7 abilities en 3 kits sin solapamiento
-esa ponderación no tiene efecto visible en la práctica (un kit siempre
-conoce sus propias abilities desde el spawn), pero la mecánica está lista
-para cuando haya más contenido por kit. El panel (`hud.gd`'s DiscoveryPanel)
+ponderadas por afinidad con su **perfil de estilo** (`Player.style_profile()`,
+`StyleProfile`, ver `docs/HAZANAS.md`): los puntos de skill de combate y las
+etiquetas de las abilities que ya conoce. Una ability que encaja con cómo
+pelea el personaje pesa hasta 3 veces más que una ajena
+(`DISCOVERY_PROFILE_PULL`). Ya no depende del kit ni de `LOADOUTS`, así que
+puede haber abilities que solo se descubren. El panel (`hud.gd`'s DiscoveryPanel)
 deja elegir una o descartar sin costo. Todavía sin: núcleo garantizado como
 concepto propio (hoy es un efecto lateral de que el kit siempre arranca con
 sus defaults conocidos), wildcards raros fuera de la ponderación normal,

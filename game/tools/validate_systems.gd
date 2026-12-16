@@ -973,19 +973,26 @@ func _check_open_skill_network() -> void:
 	q.free()
 
 
-## Discovery ("1 de 3", docs/GDD.md): SkillDB.kit_of(), the weighted
-## candidate roll (Player._discovery_candidates()), and the threshold
-## trigger emitting Game.discovery_offered (Player._check_discovery_threshold()).
+## Discovery ("1 de 3", docs/GDD.md): the style profile it is weighted by
+## (Player.style_profile(), StyleProfile), the weighted candidate roll
+## (Player._discovery_candidates()), and the threshold trigger emitting
+## Game.discovery_offered (Player._check_discovery_threshold()).
 func _check_discovery() -> void:
-	_section("Discovery: kit_of(), weighted candidates, threshold trigger")
-
-	_expect(SkillDB.kit_of("shoulder_bash") == "warrior", "kit_of() finds a warrior default")
-	_expect(SkillDB.kit_of("frost_nova") == "mage", "kit_of() finds a mage default")
-	_expect(SkillDB.kit_of("caltrops") == "archer", "kit_of() finds an archer default")
-	_expect(SkillDB.kit_of("not_a_real_skill") == "", "kit_of() returns \"\" for an unknown id")
+	_section("Discovery: style profile, weighted candidates, threshold trigger")
 
 	var p = await _spawn()
 	_expect(p.known_abilities.size() == 2, "fresh WARRIOR knows exactly its 2 defaults")
+	var prof: Dictionary = p.style_profile()
+	_expect(StyleProfile.top_tag(prof) == "melee",
+		"a fresh WARRIOR's style profile leans melee (top '%s')" % StyleProfile.top_tag(prof))
+	p.learn_ability("frost_nova")
+	_expect(float(p.style_profile()["magic"]) > float(prof["magic"]),
+		"learning Frost Nova pulls the profile toward magic")
+	p.known_abilities.erase("frost_nova")
+	p.progression.gain("spellcraft", 30.0)
+	_expect(float(p.style_profile()["magic"]) > float(prof["magic"]),
+		"spellcraft points pull the profile toward magic")
+	p.progression.load_snapshot({})
 
 	var all_ids: Array = []
 	for id in SkillDB.SKILLS:
@@ -1009,30 +1016,35 @@ func _check_discovery() -> void:
 	_expect(p._discovery_candidates(3).is_empty(), "an empty pool offers nothing")
 	p.free()
 
-	# Weighted preference: same-kit candidates should come up more often than
-	# other-kit ones (DISCOVERY_SAME_KIT_WEIGHT vs DISCOVERY_OTHER_KIT_WEIGHT).
-	# A fresh WARRIOR already knows its own 2 abilities from spawn — with only
-	# 7 abilities total and none spare per kit, "same-kit but not yet known"
-	# cannot happen through normal play today. Clearing known_abilities
-	# directly (poking internals, like _check_open_skill_network() already
-	# does) is the only way to isolate the weighting math itself; this is a
-	# unit test of _discovery_candidates(), not a claim about reachable state.
+	# Weighted preference: with everything known except Whirlwind (melee)
+	# and Frost Nova (magic), a character with heavy_swords points should be
+	# offered Whirlwind more often, at the rate discovery_weight() predicts.
+	# known_abilities is set directly (poking internals, like
+	# _check_open_skill_network() already does) to isolate the weighting.
 	var w = await _spawn()
 	w.known_abilities.clear()
 	for id in all_ids:
 		if id != "whirlwind" and id != "frost_nova":
 			w.known_abilities.append(id)
-	var same_kit_hits := 0
+	w.progression.load_snapshot({"heavy_swords": 40.0})
+	var wprof: Dictionary = w.style_profile()
+	var ww: float = w.discovery_weight("whirlwind", wprof)
+	var wf: float = w.discovery_weight("frost_nova", wprof)
+	_expect(ww > wf, "the melee ability weighs more for a melee profile (%.2f vs %.2f)" % [ww, wf])
+	_expect(is_equal_approx(w.discovery_weight("whirlwind", {}), 1.0),
+		"with no profile at all every candidate weighs 1")
+	var expected := ww / (ww + wf)
+	var same_style_hits := 0
 	const TRIALS := 600
 	for i in TRIALS:
 		var pick: Array = w._discovery_candidates(1)
 		if pick.size() == 1 and pick[0] == "whirlwind":
-			same_kit_hits += 1
-	var ratio := float(same_kit_hits) / float(TRIALS)
-	# Expected ~0.75 (weight 3 vs 1); wide bounds to keep this non-flaky while
-	# still catching the weighting being broken/reversed/absent (~0.5 or ~0.25).
-	_expect(ratio > 0.60 and ratio < 0.90,
-		"same-kit candidate picked more often than other-kit (%.2f, expected ~0.75)" % ratio)
+			same_style_hits += 1
+	var ratio := float(same_style_hits) / float(TRIALS)
+	# Bounds of about ±4 standard deviations at 600 trials: non-flaky, yet a
+	# broken, reversed or absent weighting (~0.5 or lower) falls outside.
+	_expect(absf(ratio - expected) < 0.08,
+		"the matching ability is picked at the predicted rate (%.2f, expected %.2f)" % [ratio, expected])
 	w.free()
 
 	# Threshold trigger: crossing DISCOVERY_THRESHOLDS[0] in a combat skill
