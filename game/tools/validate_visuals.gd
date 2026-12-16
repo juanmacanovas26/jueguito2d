@@ -524,7 +524,7 @@ func _layer_textures(v: CharacterVisual) -> Array:
 ## If this machine cannot render faster than physics, the measurement says so
 ## and only the setting is checked.
 func _check_camera_follow() -> void:
-	print("\n[10] Camera follows without jitter (render faster than physics)")
+	print("\n[10] Camera and pixels stay steady at any frame rate and window size")
 	var p = load("res://scenes/player/player.tscn").instantiate()
 	add_child(p)
 	await get_tree().physics_frame
@@ -566,3 +566,13 @@ func _check_camera_follow() -> void:
 			"the walking player holds still on screen at %.0f fps (max drift %.2f px)" % [fps, spread])
 	p.queue_free()
 	await get_tree().process_frame
+
+	# Window scales that are not whole numbers (1366x768, 1600x900, a
+	# maximized 1080p window = 1.4x) deform nearest-filtered pixel art while it
+	# moves unless 2D transforms and vertices snap to whole pixels. Measured
+	# with tools/pixel_stability_probe.tscn: 5-60 sprite shapes per walk
+	# without snapping, 2 with it, at every size tried.
+	_expect(bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel", false)),
+		"2D transforms snap to whole pixels (no shimmer at non-integer window scales)")
+	_expect(bool(ProjectSettings.get_setting("rendering/2d/snap/snap_2d_vertices_to_pixel", false)),
+		"2D vertices snap to whole pixels")

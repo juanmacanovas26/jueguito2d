@@ -54,6 +54,15 @@ será empaquetar esos comandos y reejecutarlos en el server.
 
 ---
 
+# Presentación: que se vea estable en cualquier pantalla
+
+El juego se diseña a 1280×720 y se estira a la ventana (`stretch/mode = canvas_items`, `aspect = expand`). Dos reglas evitan que el pixel art tiemble al moverse:
+
+- **La cámara sigue en el tick de física** (`process_callback` del `Camera2D` en `player.tscn`), el mismo en el que `move_and_slide()` mueve al jugador. En el tick de dibujo, un monitor de más de 60 Hz suaviza la cámara entre dos movimientos del jugador y el personaje tiembla ~3 px.
+- **Todo lo 2D se ajusta a píxel entero** (`rendering/2d/snap/snap_2d_transforms_to_pixel` y `snap_2d_vertices_to_pixel`). Con una escala de ventana no entera (1366×768 = 1,07×, 1600×900 = 1,25×, 1080p maximizada = 1,40×), el filtro "nearest" dibuja unos píxeles del sprite al doble que otros; sin el ajuste, cuáles cambia cuadro a cuadro y el sprite se deforma.
+
+`validate_visuals` verifica las dos. Para medir en una pantalla real: `tools/pixel_stability_probe.tscn` con `--resolution ANCHOxALTO` (necesita render, no `--headless`).
+
 ## Plan de migración al netcode (cuando toque)
 
 1. **Snapshots de estado**: serializar `Health`/`Inventory`/`Skills`/posición → un `StateSync` por entidad.
