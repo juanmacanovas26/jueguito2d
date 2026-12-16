@@ -110,6 +110,12 @@ El arquetipo fija stats iniciales y acceso más barato a ciertas ramas de la red
 
 - Cada descubrimiento dispara un **roll independiente** en el momento en que ocurre, ponderado por el build actual — nunca un pool fijado al crear el personaje (un mal roll de nacimiento incentivaría tirar el personaje, y acá el personaje tiene casa/gremio/economía invertidos: ver Housing).
 - Elección **"1 de 3"**: agencia real + ponderación por sinergia con lo que el jugador ya viene usando.
+- **Qué puede ofrecer el "1 de 3"**, cuatro tipos mezclados en la misma oferta:
+  - **Habilidades activas**: una ability nueva para la barra.
+  - **Pasivas**: un efecto que siempre está prendido.
+  - **Atributos mejorados**: más de un atributo base (vida, maná, energía, daño, defensa…).
+  - **Mejoras de habilidad**: un cambio a una ability que ya conocés.
+  Cada tipo es una tabla de filas con etiquetas, como `SkillDB`, para que el perfil de estilo las pondere igual que a las habilidades. Pasivas y atributos respetan el poder horizontal: más fuerte en una situación, nunca un número más grande en todas. Las mejoras de habilidad del "1 de 3" tienen que ser distintas de las que dan las hazañas (`FeatRewardDB.ABILITY_MODS`); si se repiten, las hazañas pierden lo que las hace especiales.
 - **Núcleo garantizado**: 3–4 skills básicas del arquetipo siempre disponibles sin roll — el personaje es jugable pase lo que pase.
 - **Wildcards raros** en drops/eventos, fuera de la ponderación normal (motor de historias tipo "encontré un tomo rarísimo y ahí arrancó mi build").
 - **Válvulas de escape:** reroll limitado obtenido por logro/juego (**nunca cash shop** — sería pay-to-win directo sobre progresión), ventana de gracia con 1-2 rerolls gratis en niveles bajos.
@@ -209,7 +215,9 @@ puede haber abilities que solo se descubren. El panel (`hud.gd`'s DiscoveryPanel
 deja elegir una o descartar sin costo. Todavía sin: núcleo garantizado como
 concepto propio (hoy es un efecto lateral de que el kit siempre arranca con
 sus defaults conocidos), wildcards raros fuera de la ponderación normal,
-rerolls, tomos/maestros como fuente alternativa de descubrimiento.
+rerolls, tomos/maestros como fuente alternativa de descubrimiento. Hoy
+solo ofrece habilidades activas: pasivas, atributos mejorados y mejoras de
+habilidad están diseñadas pero sin código.
 
 ### Rareza de items
 
