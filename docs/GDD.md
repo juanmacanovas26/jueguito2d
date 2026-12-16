@@ -113,6 +113,7 @@ El arquetipo fija stats iniciales y acceso más barato a ciertas ramas de la red
 - **Núcleo garantizado**: 3–4 skills básicas del arquetipo siempre disponibles sin roll — el personaje es jugable pase lo que pase.
 - **Wildcards raros** en drops/eventos, fuera de la ponderación normal (motor de historias tipo "encontré un tomo rarísimo y ahí arrancó mi build").
 - **Válvulas de escape:** reroll limitado obtenido por logro/juego (**nunca cash shop** — sería pay-to-win directo sobre progresión), ventana de gracia con 1-2 rerolls gratis en niveles bajos.
+- **Hazañas (capa oculta):** momentos especiales en combate que dan recompensas generadas y distintas para cada personaje, con el mismo poder para todos y sin mostrarse como sistema. Diseño completo en `docs/HAZANAS.md`.
 
 ### Ritmo objetivo
 
